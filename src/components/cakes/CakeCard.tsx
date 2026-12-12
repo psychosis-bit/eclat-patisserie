@@ -37,6 +37,7 @@ export default function CakeCard({ cake, index = 0, variant = 'default', size }:
       <Link
         to={`/cake/${cake.id}`}
         className="group relative block bg-eclat-cream rounded-2xl overflow-hidden border border-eclat-ivory hover:border-eclat-gold/30 transition-all duration-500"
+        style={{ zIndex: 1 }}
       >
         <motion.div
           whileHover={{ scale: 1.02 }}
@@ -48,7 +49,7 @@ export default function CakeCard({ cake, index = 0, variant = 'default', size }:
             className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105"
             loading="lazy"
           />
-          <div className="absolute inset-0 bg-gradient-to-t from-eclat-charcoal/60 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-500" />
+          <div className="absolute inset-0 bg-gradient-to-t from-eclat-charcoal/60 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-500 z-10" />
         </motion.div>
         <div className="p-5">
           <div className="flex items-start justify-between gap-3">
@@ -83,6 +84,8 @@ export default function CakeCard({ cake, index = 0, variant = 'default', size }:
       animate={{ opacity: 1, y: 0 }}
       transition={{ delay: index * 0.1, duration: 0.6, ease: [0.25, 0.46, 0.45, 0.94] }}
       className={`relative group ${isFeatured ? 'lg:col-span-2 lg:row-span-2' : ''}`}
+      style={{ zIndex: 1 }}
+      whileHover={{ zIndex: 20 }}
     >
       <Link
         to={`/cake/${cake.id}`}
@@ -96,9 +99,9 @@ export default function CakeCard({ cake, index = 0, variant = 'default', size }:
           whileHover={{ scale: 1.03 }}
         />
         
-        <div className="absolute inset-0 bg-gradient-to-t from-eclat-charcoal/70 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-500" />
+        <div className="absolute inset-0 bg-gradient-to-t from-eclat-charcoal/70 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-500 z-10" />
         
-        <div className="absolute inset-0 flex items-end p-6 opacity-0 group-hover:opacity-100 transition-opacity duration-500">
+        <div className="absolute inset-0 flex items-end p-6 opacity-0 group-hover:opacity-100 transition-opacity duration-500 z-20">
           <div className="w-full">
             <motion.div
               initial={{ y: 20 }}
@@ -132,7 +135,7 @@ export default function CakeCard({ cake, index = 0, variant = 'default', size }:
           </div>
         </div>
 
-        <div className="absolute top-4 right-4 flex flex-col gap-2 opacity-0 group-hover:opacity-100 transition-opacity duration-300">
+        <div className="absolute top-4 right-4 flex flex-col gap-2 opacity-0 group-hover:opacity-100 transition-opacity duration-300 z-20">
           <button
             className="w-10 h-10 rounded-full bg-eclat-cream/90 backdrop-blur-sm flex items-center justify-center text-eclat-chocolate/70 hover:text-eclat-chocolate hover:bg-eclat-cream transition-all"
             aria-label="Add to favorites"
@@ -144,7 +147,7 @@ export default function CakeCard({ cake, index = 0, variant = 'default', size }:
           </Button>
         </div>
 
-        <div className="absolute top-4 left-4 flex items-center gap-1 px-3 py-1.5 rounded-full bg-eclat-cream/90 backdrop-blur-sm">
+        <div className="absolute top-4 left-4 flex items-center gap-1 px-3 py-1.5 rounded-full bg-eclat-cream/90 backdrop-blur-sm z-20">
           <span className="text-eclat-gold">★</span>
           <span className="text-sm font-medium text-eclat-chocolate">{cake.rating}</span>
           <span className="text-xs text-eclat-chocolate/50">({cake.reviewCount})</span>
@@ -152,7 +155,7 @@ export default function CakeCard({ cake, index = 0, variant = 'default', size }:
       </Link>
 
       {cake.tags.length > 0 && (
-        <div className="absolute bottom-4 left-6 right-6 flex flex-wrap gap-2 justify-center opacity-0 group-hover:opacity-100 transition-opacity duration-300 translate-y-2 group-hover:translate-y-0">
+        <div className="absolute bottom-4 left-6 right-6 flex flex-wrap gap-2 justify-center opacity-0 group-hover:opacity-100 transition-opacity duration-300 translate-y-2 group-hover:translate-y-0 z-20">
           {cake.tags.map((tag) => (
             <span key={tag} className="px-3 py-1 text-xs font-medium tracking-wider uppercase bg-eclat-cream/90 backdrop-blur-sm text-eclat-chocolate/70 rounded-full border border-eclat-ivory">
               {tag}
