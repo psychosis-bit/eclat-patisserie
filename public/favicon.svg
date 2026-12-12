@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+  <defs>
+    <linearGradient id="goldGradient" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" style="stop-color:#C9A876;stop-opacity:1" />
+      <stop offset="50%" style="stop-color:#E8D5B7;stop-opacity:1" />
+      <stop offset="100%" style="stop-color:#C9A876;stop-opacity:1" />
+    </linearGradient>
+  </defs>
+  <!-- Cake silhouette -->
+  <g transform="translate(10, 15)">
+    <!-- Base plate -->
+    <ellipse cx="40" cy="75" rx="35" ry="5" fill="url(#goldGradient)" />
+    <!-- Bottom tier -->
+    <path d="M5 70 L5 35 Q5 30 10 30 L70 30 Q75 30 75 35 L75 70 Z" fill="#8B4513" />
+    <ellipse cx="40" cy="35" rx="35" ry="5" fill="#A0522D" />
+    <!-- Frosting between tiers -->
+    <path d="M8 35 Q40 28 72 35 L72 40 Q40 47 8 40 Z" fill="#FFF8F0" />
+    <!-- Middle tier -->
+    <path d="M15 40 L15 15 Q15 10 20 10 L60 10 Q65 10 65 15 L65 40 Z" fill="#CD853F" />
+    <ellipse cx="40" cy="15" rx="25" ry="5" fill="#DEB887" />
+    <!-- Top frosting -->
+    <path d="M18 15 Q40 8 62 15 L62 20 Q40 27 18 20 Z" fill="#FFF8F0" />
+    <!-- Top decoration -->
+    <path d="M40 10 L35 0 L45 0 Z" fill="#FFD700" />
+    <!-- Side decorations -->
+    <circle cx="15" cy="50" r="4" fill="#FF6B9D" />
+    <circle cx="65" cy="50" r="4" fill="#FF6B9D" />
+    <circle cx="15" cy="25" r="3" fill="#FF6B9D" />
+    <circle cx="65" cy="25" r="3" fill="#FF6B9D" />
+  </g>
+</svg>

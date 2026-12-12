@@ -1,0 +1,27 @@
+import { BrowserRouter as Router, Routes, Route } from 'react-router-dom';
+import { ToastProvider } from './components/ui/Toast';
+import Layout from './components/Layout';
+import Home from './pages/Home';
+import Cakes from './pages/Cakes';
+import Customizer from './pages/Customizer';
+import ProductDetail from './pages/ProductDetail';
+import './index.css';
+
+function App() {
+  return (
+    <ToastProvider>
+      <Router>
+        <Layout>
+          <Routes>
+            <Route path="/" element={<Home />} />
+            <Route path="/cakes" element={<Cakes />} />
+            <Route path="/customizer" element={<Customizer />} />
+            <Route path="/cake/:id" element={<ProductDetail />} />
+          </Routes>
+        </Layout>
+      </Router>
+    </ToastProvider>
+  );
+}
+
+export default App;

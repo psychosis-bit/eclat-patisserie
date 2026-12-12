@@ -1,0 +1,242 @@
+@import "tailwindcss";
+
+@theme {
+  --font-serif: 'Playfair Display', Georgia, serif;
+  --font-sans: 'Inter', system-ui, sans-serif;
+  
+  --color-eclat-cream: #FFFDF8;
+  --color-eclat-ivory: #F5F0E8;
+  --color-eclat-soft-pink: #F8E8E8;
+  --color-eclat-warm-pink: #E8D5D5;
+  --color-eclat-chocolate: #3D2B1F;
+  --color-eclat-dark-chocolate: #2D1B10;
+  --color-eclat-milk-chocolate: #5D4037;
+  --color-eclat-gold: #C9A876;
+  --color-eclat-soft-gold: #E8D5B7;
+  --color-eclat-rose-gold: #D4A59A;
+  --color-eclat-charcoal: #1A1A1A;
+  --color-eclat-soft-charcoal: #2D2D2D;
+}
+
+@layer base {
+  * {
+    border-color: var(--color-eclat-ivory);
+  }
+
+  html {
+    scroll-behavior: smooth;
+  }
+
+  body {
+    background-color: var(--color-eclat-cream);
+    color: var(--color-eclat-charcoal);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  }
+
+  ::selection {
+    background-color: var(--color-eclat-gold);
+    opacity: 0.3;
+    color: var(--color-eclat-charcoal);
+  }
+
+  ::-webkit-scrollbar {
+    width: 8px;
+  }
+
+  ::-webkit-scrollbar-track {
+    background-color: var(--color-eclat-ivory);
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background-color: var(--color-eclat-gold);
+    opacity: 0.5;
+    border-radius: 9999px;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    opacity: 1;
+  }
+}
+
+@layer components {
+  .btn-primary {
+    @apply relative inline-flex items-center justify-center px-8 py-4 text-sm font-medium tracking-wider uppercase
+           text-eclat-cream bg-eclat-chocolate border-0
+           hover:bg-eclat-dark-chocolate active:scale-[0.98]
+           transition-all duration-300 ease-out
+           focus:outline-none focus-visible:ring-2 focus-visible:ring-eclat-gold focus-visible:ring-offset-2 focus-visible:ring-offset-eclat-cream;
+  }
+
+  .btn-secondary {
+    @apply relative inline-flex items-center justify-center px-8 py-4 text-sm font-medium tracking-wider uppercase
+           text-eclat-chocolate bg-transparent border border-eclat-chocolate/30
+           hover:bg-eclat-chocolate/5 hover:border-eclat-chocolate active:scale-[0.98]
+           transition-all duration-300 ease-out
+           focus:outline-none focus-visible:ring-2 focus-visible:ring-eclat-gold focus-visible:ring-offset-2 focus-visible:ring-offset-eclat-cream;
+  }
+
+  .btn-gold {
+    @apply relative inline-flex items-center justify-center px-8 py-4 text-sm font-medium tracking-wider uppercase
+           text-eclat-dark-chocolate bg-eclat-gold border-0
+           hover:bg-eclat-soft-gold active:scale-[0.98]
+           transition-all duration-300 ease-out
+           focus:outline-none focus-visible:ring-2 focus-visible:ring-eclat-gold focus-visible:ring-offset-2 focus-visible:ring-offset-eclat-cream;
+  }
+
+  .input-field {
+    @apply w-full px-5 py-4 text-base bg-eclat-cream border border-eclat-ivory
+           placeholder:text-eclat-chocolate/40
+           focus:outline-none focus:border-eclat-gold focus:ring-1 focus:ring-eclat-gold
+           transition-all duration-300 ease-out;
+  }
+
+  .card-hover {
+    @apply transition-all duration-500 ease-out
+           hover:-translate-y-1 hover:shadow-[0_20px_40px_-10px_rgba(61,43,31,0.15)];
+  }
+
+  .text-balance {
+    text-wrap: balance;
+  }
+}
+
+@layer utilities {
+  .text-gradient-gold {
+    @apply bg-gradient-to-r from-eclat-gold via-eclat-soft-gold to-eclat-gold bg-clip-text text-transparent;
+  }
+
+  .bg-gradient-radial {
+    background: radial-gradient(ellipse at center, var(--tw-gradient-from), var(--tw-gradient-to));
+  }
+
+  .perspective-1000 {
+    perspective: 1000px;
+  }
+
+  .preserve-3d {
+    transform-style: preserve-3d;
+  }
+}
+
+/* Custom animations */
+@keyframes fadeIn {
+  0% { opacity: 0; }
+  100% { opacity: 1; }
+}
+
+@keyframes slideUp {
+  0% { opacity: 0; transform: translateY(30px); }
+  100% { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes slideDown {
+  0% { opacity: 0; transform: translateY(-30px); }
+  100% { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes scaleIn {
+  0% { opacity: 0; transform: scale(0.95); }
+  100% { opacity: 1; transform: scale(1); }
+}
+
+@keyframes rotateSlow {
+  0% { transform: rotate(0deg); }
+  100% { transform: rotate(360deg); }
+}
+
+@keyframes float {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-10px); }
+}
+
+@keyframes shimmer {
+  0% { background-position: -200% 0; }
+  100% { background-position: 200% 0; }
+}
+
+.animate-fade-in-up { animation: slideUp 0.8s ease-out forwards; }
+.animate-fade-in-down { animation: slideDown 0.8s ease-out forwards; }
+.animate-scale-in { animation: scaleIn 0.6s ease-out forwards; }
+.animate-rotate-slow { animation: rotateSlow 20s linear infinite; }
+.animate-float { animation: float 6s ease-in-out infinite; }
+.animate-shimmer { animation: shimmer 2s ease-in-out infinite; background-size: 200% 100%; }
+
+.delay-100 { animation-delay: 100ms; }
+.delay-200 { animation-delay: 200ms; }
+.delay-300 { animation-delay: 300ms; }
+.delay-400 { animation-delay: 400ms; }
+.delay-500 { animation-delay: 500ms; }
+.delay-600 { animation-delay: 600ms; }
+.delay-700 { animation-delay: 700ms; }
+.delay-800 { animation-delay: 800ms; }
+
+/* Gold shimmer */
+@keyframes shimmer {
+  0% { background-position: -200% 0; }
+  100% { background-position: 200% 0; }
+}
+
+/* ========================================
+   PHOTOREALISTIC CHOCOLATE DRIP ANIMATIONS
+   ======================================== */
+
+.chocolate-drip-svg {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 280px;
+  pointer-events: none;
+  z-index: 50;
+}
+
+/* Slow viscous elongation animation for longest drips */
+.drip-animate {
+  transform-origin: top center;
+  animation: dripElongate 7s ease-in-out infinite;
+}
+
+.drip-1 { animation-duration: 7.2s; animation-delay: 0s; }
+.drip-2 { animation-duration: 6.8s; animation-delay: -1.2s; }
+.drip-3 { animation-duration: 7.5s; animation-delay: -2.1s; }
+.drip-4 { animation-duration: 6.5s; animation-delay: -0.8s; }
+.drip-5 { animation-duration: 7.8s; animation-delay: -2.5s; }
+.drip-6 { animation-duration: 6.2s; animation-delay: -1.5s; }
+
+.drip-1-tip, .drip-1-specular { animation: dripTipPulse 7.2s ease-in-out infinite; animation-delay: 0s; }
+.drip-2-tip, .drip-2-specular { animation: dripTipPulse 6.8s ease-in-out infinite; animation-delay: -1.2s; }
+.drip-3-tip, .drip-3-specular { animation: dripTipPulse 7.5s ease-in-out infinite; animation-delay: -2.1s; }
+.drip-4-tip, .drip-4-specular { animation: dripTipPulse 6.5s ease-in-out infinite; animation-delay: -0.8s; }
+.drip-5-tip, .drip-5-specular { animation: dripTipPulse 7.8s ease-in-out infinite; animation-delay: -2.5s; }
+.drip-6-tip, .drip-6-specular { animation: dripTipPulse 6.2s ease-in-out infinite; animation-delay: -1.5s; }
+
+@keyframes dripElongate {
+  0% { transform: scaleY(1) translateY(0); }
+  15% { transform: scaleY(1.02) translateY(1px); }
+  35% { transform: scaleY(1.08) translateY(4px); }
+  55% { transform: scaleY(1.12) translateY(8px); }
+  70% { transform: scaleY(1.15) translateY(12px); }
+  85% { transform: scaleY(1.1) translateY(8px); }
+  100% { transform: scaleY(1) translateY(0); }
+}
+
+@keyframes dripTipPulse {
+  0% { transform: scale(1); opacity: 1; }
+  50% { transform: scale(1.05); opacity: 0.95; }
+  100% { transform: scale(1); opacity: 1; }
+}
+
+/* Scroll-reactive elongation */
+.chocolate-drip-svg.scrolled .drip-animate {
+  animation-duration: 5s;
+}
+
+/* Reduced motion */
+@media (prefers-reduced-motion: reduce) {
+  .drip-animate {
+    animation: none !important;
+  }
+}
