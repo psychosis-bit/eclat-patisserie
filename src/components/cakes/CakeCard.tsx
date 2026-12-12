@@ -51,26 +51,26 @@ export default function CakeCard({ cake, index = 0, variant = 'default', size }:
           />
           <div className="absolute inset-0 bg-gradient-to-t from-eclat-charcoal/60 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-500 z-10" />
         </motion.div>
-        <div className="p-5">
-          <div className="flex items-start justify-between gap-3">
+        <div className="p-4">
+          <div className="flex items-start justify-between gap-2">
             <div>
-              <h3 className="font-serif text-lg font-medium text-eclat-charcoal group-hover:text-eclat-chocolate transition-colors">
+              <h3 className="font-serif text-base font-medium text-eclat-charcoal group-hover:text-eclat-chocolate transition-colors">
                 {cake.name}
               </h3>
-              <p className="text-sm text-eclat-chocolate/60 mt-1 line-clamp-1">{cake.shortDescription}</p>
+              <p className="text-[12px] text-eclat-chocolate/60 mt-0.5 line-clamp-1">{cake.shortDescription}</p>
             </div>
             {cake.featured && (
-              <span className="flex-shrink-0 px-2 py-0.5 text-xs font-medium tracking-wider uppercase bg-eclat-gold/20 text-eclat-gold rounded">
+              <span className="flex-shrink-0 px-1.5 py-0.5 text-[10px] font-medium tracking-wider uppercase bg-eclat-gold/20 text-eclat-gold rounded">
                 Featured
               </span>
             )}
           </div>
-          <div className="mt-4 flex items-center justify-between">
-            <span className="font-serif text-xl font-medium text-eclat-chocolate">
+          <div className="mt-3 flex items-center justify-between">
+            <span className="font-serif text-lg font-medium text-eclat-chocolate">
               ${cake.price + selectedSize.price}
             </span>
             <Button variant="ghost" size="sm" onClick={handleAddToCart}>
-              <ShoppingCart className="w-4 h-4" />
+              <ShoppingCart className="w-3.5 h-3.5" />
             </Button>
           </div>
         </div>
@@ -111,53 +111,53 @@ export default function CakeCard({ cake, index = 0, variant = 'default', size }:
             >
               <div className="flex items-center justify-between">
                 <div>
-                  <span className="text-xs tracking-widest uppercase text-eclat-gold/80">{cake.category}</span>
-                  <h3 className="font-serif text-2xl lg:text-3xl font-medium mt-1">{cake.name}</h3>
+                  <span className="text-[10px] tracking-widest uppercase text-eclat-gold/80">{cake.category}</span>
+                  <h3 className="font-serif text-xl lg:text-2xl font-medium mt-0.5">{cake.name}</h3>
                 </div>
                 {cake.featured && (
-                  <span className="px-3 py-1 text-xs font-medium tracking-wider uppercase bg-eclat-gold text-eclat-dark-chocolate rounded">
+                  <span className="px-2 py-0.5 text-[10px] font-medium tracking-wider uppercase bg-eclat-gold text-eclat-dark-chocolate rounded">
                     Featured
                   </span>
                 )}
               </div>
-              <p className="text-base lg:text-lg max-w-md">{cake.shortDescription}</p>
-              <div className="flex items-center gap-4 pt-2">
-                <span className="font-serif text-2xl font-medium">${cake.price + selectedSize.price}</span>
+              <p className="text-sm lg:text-base max-w-md line-clamp-2">{cake.shortDescription}</p>
+              <div className="flex items-center gap-2 pt-1">
+                <span className="font-serif text-xl font-medium">${cake.price + selectedSize.price}</span>
                 <Button variant="gold" size="sm" onClick={handleAddToCart}>
                   Add to Order
                 </Button>
                 <Button variant="ghost" size="sm" onClick={handleViewDetails} className="text-eclat-cream hover:text-eclat-gold">
                   View Details
-                  <ChevronRight className="w-4 h-4 ml-1" />
+                  <ChevronRight className="w-3 h-3 ml-0.5" />
                 </Button>
               </div>
             </motion.div>
           </div>
         </div>
 
-        <div className="absolute top-4 right-4 flex flex-col gap-2 opacity-0 group-hover:opacity-100 transition-opacity duration-300 z-20">
+        <div className="absolute top-3 right-3 flex flex-col gap-1.5 opacity-0 group-hover:opacity-100 transition-opacity duration-300 z-20">
           <button
-            className="w-10 h-10 rounded-full bg-eclat-cream/90 backdrop-blur-sm flex items-center justify-center text-eclat-chocolate/70 hover:text-eclat-chocolate hover:bg-eclat-cream transition-all"
+            className="w-9 h-9 rounded-full bg-eclat-cream/90 backdrop-blur-sm flex items-center justify-center text-eclat-chocolate/70 hover:text-eclat-chocolate hover:bg-eclat-cream transition-all"
             aria-label="Add to favorites"
           >
-            <Heart className="w-5 h-5" />
+            <Heart className="w-4.5 h-4.5" />
           </button>
-          <Button variant="primary" size="sm" className="w-10 h-10 p-0" onClick={handleAddToCart}>
-            <ShoppingCart className="w-5 h-5" />
+          <Button variant="primary" size="sm" className="w-9 h-9 p-0" onClick={handleAddToCart}>
+            <ShoppingCart className="w-4.5 h-4.5" />
           </Button>
         </div>
 
-        <div className="absolute top-4 left-4 flex items-center gap-1 px-3 py-1.5 rounded-full bg-eclat-cream/90 backdrop-blur-sm z-20">
+        <div className="absolute top-3 left-3 flex items-center gap-0.5 px-2.5 py-1 rounded-full bg-eclat-cream/90 backdrop-blur-sm z-20">
           <span className="text-eclat-gold">★</span>
           <span className="text-sm font-medium text-eclat-chocolate">{cake.rating}</span>
-          <span className="text-xs text-eclat-chocolate/50">({cake.reviewCount})</span>
+          <span className="text-[10px] text-eclat-chocolate/50">({cake.reviewCount})</span>
         </div>
       </Link>
 
       {cake.tags.length > 0 && (
-        <div className="absolute bottom-4 left-6 right-6 flex flex-wrap gap-2 justify-center opacity-0 group-hover:opacity-100 transition-opacity duration-300 translate-y-2 group-hover:translate-y-0 z-20">
+        <div className="absolute bottom-3 left-4 right-4 flex flex-wrap gap-1.5 justify-center opacity-0 group-hover:opacity-100 transition-opacity duration-300 translate-y-1 group-hover:translate-y-0 z-20">
           {cake.tags.map((tag) => (
-            <span key={tag} className="px-3 py-1 text-xs font-medium tracking-wider uppercase bg-eclat-cream/90 backdrop-blur-sm text-eclat-chocolate/70 rounded-full border border-eclat-ivory">
+            <span key={tag} className="px-2.5 py-0.5 text-[10px] font-medium tracking-wider uppercase bg-eclat-cream/90 backdrop-blur-sm text-eclat-chocolate/70 rounded-full border border-eclat-ivory">
               {tag}
             </span>
           ))}
