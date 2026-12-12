@@ -101,7 +101,7 @@ export default function CakeCard({ cake, index = 0, variant = 'default', size }:
         
         <div className="absolute inset-0 bg-gradient-to-t from-eclat-charcoal/70 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-500 z-10" />
         
-        <div className="absolute inset-0 flex items-end p-4 opacity-0 group-hover:opacity-100 transition-opacity duration-500 z-20">
+        <div className="absolute inset-0 flex flex-col justify-end p-4 pb-16 opacity-0 group-hover:opacity-100 transition-opacity duration-500 z-20">
           <div className="w-full">
             <motion.div
               initial={{ y: 20 }}
@@ -155,7 +155,7 @@ export default function CakeCard({ cake, index = 0, variant = 'default', size }:
       </Link>
 
       {cake.tags.length > 0 && (
-        <div className="absolute bottom-1 left-4 right-4 flex flex-wrap gap-1.5 justify-center opacity-0 group-hover:opacity-100 transition-opacity duration-300 translate-y-0.5 group-hover:translate-y-0 z-20">
+        <div className="absolute bottom-16 left-4 right-4 flex flex-wrap gap-1.5 justify-center opacity-0 group-hover:opacity-100 transition-opacity duration-300 translate-y-0 group-hover:translate-y-0 z-20">
           {cake.tags.map((tag) => (
             <span key={tag} className="px-2.5 py-0.5 text-[10px] font-medium tracking-wider uppercase bg-eclat-cream/90 backdrop-blur-sm text-eclat-chocolate/70 rounded-full border border-eclat-ivory">
               {tag}
