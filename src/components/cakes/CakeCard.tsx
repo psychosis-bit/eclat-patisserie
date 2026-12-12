@@ -16,7 +16,8 @@ interface CakeCardProps {
 export default function CakeCard({ cake, index = 0, variant = 'default', size }: CakeCardProps) {
   const { addItem } = useCartStore();
   const { toast } = useToast();
-  const selectedSize = size || cake.sizes[1] || cake.sizes[0];
+  const selectedSize = size || cake.sizes?.[1] || cake.sizes?.[0];
+  const primaryImage = cake.images?.[0] ?? '/placeholder-cake.jpg';
   const isFeatured = variant === 'featured';
   const isCompact = variant === 'compact';
 
@@ -47,7 +48,7 @@ export default function CakeCard({ cake, index = 0, variant = 'default', size }:
           className="relative aspect-[4/3] overflow-hidden"
         >
           <img
-            src={cake.images[0]}
+            src={primaryImage}
             alt={cake.name}
             className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105"
             loading="lazy"
@@ -74,7 +75,7 @@ export default function CakeCard({ cake, index = 0, variant = 'default', size }:
           </div>
           <div className="mt-3 flex items-center justify-between">
             <span className="font-serif text-lg font-medium text-eclat-chocolate">
-              ${cake.price + selectedSize.price}
+              ${cake.price + (selectedSize?.price ?? 0)}
             </span>
             <Button variant="ghost" size="sm" onClick={handleAddToCart}>
               <ShoppingCart className="w-3.5 h-3.5" />
@@ -99,7 +100,7 @@ export default function CakeCard({ cake, index = 0, variant = 'default', size }:
         className="block relative aspect-[4/5] lg:aspect-[3/4] overflow-hidden rounded-2xl bg-eclat-ivory"
       >
         <motion.img
-          src={cake.images[0]}
+          src={primaryImage}
           alt={cake.name}
           className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105"
           loading="lazy"
@@ -138,9 +139,9 @@ export default function CakeCard({ cake, index = 0, variant = 'default', size }:
               <p className="text-sm lg:text-base max-w-md line-clamp-2">{cake.shortDescription}</p>
               
               {/* Tag pills row - BELOW description, ABOVE price/buttons */}
-              {cake.tags.length > 0 && (
+              {cake.tags?.length > 0 && (
                 <div className="flex flex-wrap gap-2">
-                  {cake.tags.map((tag) => (
+                  {cake.tags?.map((tag) => (
                     <span 
                       key={tag} 
                       className="px-2.5 py-1 text-[10px] font-medium tracking-wider uppercase bg-eclat-cream/90 backdrop-blur-sm text-eclat-chocolate/70 rounded-full border border-eclat-ivory"
@@ -156,7 +157,7 @@ export default function CakeCard({ cake, index = 0, variant = 'default', size }:
           {/* Bottom action row - Price left, ADD TO ORDER middle, VIEW DETAILS right */}
           <div className="flex items-center justify-between gap-3 pt-2 border-t border-eclat-cream/20">
             <span className="font-serif text-xl font-medium text-eclat-cream">
-              ${cake.price + selectedSize.price}
+              ${cake.price + (selectedSize?.price ?? 0)}
             </span>
             <div className="flex items-center gap-2">
               <Button variant="gold" size="sm" onClick={handleAddToCart} className="whitespace-nowrap">

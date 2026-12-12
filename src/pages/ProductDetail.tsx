@@ -16,7 +16,10 @@ export default function ProductDetail() {
   
   const [selectedImage, setSelectedImage] = useState(0);
   const [quantity, setQuantity] = useState(1);
-  const [selectedSize, setSelectedSize] = useState<CakeSize>(cake?.sizes[1] || cake?.sizes[0] || cakeSizes[1]);
+  const [selectedSize, setSelectedSize] = useState<CakeSize>(cake?.sizes?.[1] || cake?.sizes?.[0] || cakeSizes[1]);
+  
+  const primaryImage = cake?.images?.[0] ?? '/placeholder-cake.jpg';
+  const cakeImages = cake?.images?.length ? cake.images : [primaryImage];
 
   if (!cake) {
     return (
@@ -85,7 +88,7 @@ export default function ProductDetail() {
                 <AnimatePresence mode="wait">
                   <motion.img
                     key={selectedImage}
-                    src={cake.images[selectedImage]}
+                    src={cakeImages[selectedImage]}
                     alt={`${cake.name} - view ${selectedImage + 1}`}
                     className="w-full h-full object-cover"
                     initial={{ opacity: 0, scale: 1.05 }}
@@ -97,14 +100,14 @@ export default function ProductDetail() {
                 
                 <div className="absolute inset-0 flex items-center justify-between px-4 pointer-events-none">
                   <button
-                    onClick={() => setSelectedImage(prev => (prev - 1 + cake.images.length) % cake.images.length)}
+                    onClick={() => setSelectedImage(prev => (prev - 1 + cakeImages.length) % cakeImages.length)}
                     className="w-12 h-12 rounded-full bg-eclat-cream/90 backdrop-blur-sm flex items-center justify-center text-eclat-chocolate hover:bg-eclat-cream transition-all pointer-events-auto"
                     aria-label="Previous image"
                   >
                     <ChevronLeft className="w-6 h-6" />
                   </button>
                   <button
-                    onClick={() => setSelectedImage(prev => (prev + 1) % cake.images.length)}
+                    onClick={() => setSelectedImage(prev => (prev + 1) % cakeImages.length)}
                     className="w-12 h-12 rounded-full bg-eclat-cream/90 backdrop-blur-sm flex items-center justify-center text-eclat-chocolate hover:bg-eclat-cream transition-all pointer-events-auto"
                     aria-label="Next image"
                   >
@@ -131,7 +134,7 @@ export default function ProductDetail() {
               </motion.div>
 
               <div className="flex gap-3 overflow-x-auto pb-2" role="list" aria-label="Product images">
-                {cake.images.map((image, index) => (
+                {cakeImages.map((image, index) => (
                   <button
                     key={index}
                     onClick={() => setSelectedImage(index)}
@@ -173,15 +176,15 @@ export default function ProductDetail() {
 
               <div className="flex items-center gap-4 mb-6 p-4 bg-eclat-ivory/50 rounded-xl border border-eclat-ivory">
                 <span className="font-serif text-3xl font-medium text-eclat-chocolate">
-                  ${cake.price + selectedSize.price}
+                  ${cake.price + (selectedSize?.price ?? 0)}
                 </span>
                 {cake.originalPrice && (
                   <span className="text-xl text-eclat-chocolate/40 line-through">
-                    ${cake.originalPrice + selectedSize.price}
+                    ${cake.originalPrice + (selectedSize?.price ?? 0)}
                   </span>
                 )}
                 <span className="text-sm text-eclat-chocolate/60 ml-auto">
-                  {selectedSize.name} • {selectedSize.servings} servings
+                  {selectedSize?.name ?? ''} • {selectedSize?.servings ?? 0} servings
                 </span>
               </div>
 
@@ -196,7 +199,7 @@ export default function ProductDetail() {
                     Available Sizes
                   </h3>
                   <div className="flex flex-wrap gap-3">
-                    {cake.sizes.map(size => (
+                    {cake.sizes?.map(size => (
                       <button
                         key={size.id}
                         onClick={() => setSelectedSize(size)}
@@ -208,7 +211,7 @@ export default function ProductDetail() {
                         aria-pressed={selectedSize.id === size.id}
                       >
                         <div className="font-medium">{size.name}</div>
-                        <div className="text-xs opacity-80">{size.servings} servings • ${cake.price + size.price}</div>
+                        <div className="text-xs opacity-80">{size.servings} servings • ${cake.price + (size.price ?? 0)}</div>
                       </button>
                     ))}
                   </div>
@@ -345,7 +348,7 @@ export default function ProductDetail() {
                     Decoration Options
                   </h2>
                   <div className="flex flex-wrap gap-3">
-                    {cake.decorations.map((decoration, i) => (
+                    {cake.decorations?.map((decoration, i) => (
                       <span key={i} className="px-4 py-2 bg-eclat-gold/10 text-eclat-gold rounded-full border border-eclat-gold/30 text-sm">
                         {decoration}
                       </span>
@@ -361,8 +364,8 @@ export default function ProductDetail() {
                   </h3>
                   <div className="space-y-3 mb-6">
                     <div className="flex justify-between text-sm">
-                      <span className="text-eclat-chocolate/70">{cake.name} ({selectedSize.name})</span>
-                      <span className="font-medium text-eclat-chocolate">${(cake.price + selectedSize.price).toFixed(2)}</span>
+                      <span className="text-eclat-chocolate/70">{cake.name} ({selectedSize?.name ?? ''})</span>
+                      <span className="font-medium text-eclat-chocolate">${(cake.price + (selectedSize?.price ?? 0)).toFixed(2)}</span>
                     </div>
                     <div className="flex justify-between text-sm">
                       <span className="text-eclat-chocolate/70">Quantity: {quantity}</span>
@@ -371,7 +374,7 @@ export default function ProductDetail() {
                     <div className="border-t border-eclat-ivory pt-3">
                       <div className="flex justify-between font-medium text-eclat-chocolate">
                         <span>Subtotal</span>
-                        <span>${((cake.price + selectedSize.price) * quantity).toFixed(2)}</span>
+                        <span>${((cake.price + (selectedSize?.price ?? 0)) * quantity).toFixed(2)}</span>
                       </div>
                     </div>
                   </div>

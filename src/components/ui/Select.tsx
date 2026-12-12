@@ -15,8 +15,9 @@ interface SelectProps extends SelectHTMLAttributes<HTMLSelectElement> {
 }
 
 export const Select = forwardRef<HTMLSelectElement, SelectProps>(
-  ({ label, error, hint, options, placeholder, className = '', id, ...props }, ref) => {
+  ({ label, error, hint, options, placeholder, className = '', id, defaultValue, value, ...props }, ref) => {
     const selectId = id || label?.toLowerCase().replace(/\s+/g, '-');
+    const isControlled = value !== undefined;
 
     return (
       <div className="w-full">
@@ -31,6 +32,8 @@ export const Select = forwardRef<HTMLSelectElement, SelectProps>(
         <select
           ref={ref}
           id={selectId}
+          defaultValue={isControlled ? undefined : (defaultValue ?? (placeholder ? '' : undefined))}
+          value={isControlled ? value : undefined}
           className={`
             w-full px-5 py-4 text-base bg-eclat-cream border rounded-lg appearance-none
             bg-[url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20' viewBox='0 0 24 24' fill='none' stroke='%233D2B1F' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E")]
@@ -38,7 +41,7 @@ export const Select = forwardRef<HTMLSelectElement, SelectProps>(
             placeholder:text-eclat-chocolate/40
             transition-all duration-300 ease-out
             ${error
-              ? 'border-eclat-chocolate/50 focus:border-eclat-chocolate focus:ring-1 focus:ring-eclat-chocolate'
+              ? 'border-eclat-chocolate/50 focus:border:border-eclat-chocolate focus:ring-1 focus:ring-eclat-chocolate'
               : 'border-eclat-ivory focus:border-eclat-gold focus:ring-1 focus:ring-eclat-gold'
             }
             ${className}
@@ -48,7 +51,7 @@ export const Select = forwardRef<HTMLSelectElement, SelectProps>(
           {...props}
         >
           {placeholder && (
-            <option value="" disabled selected hidden>
+            <option value="" disabled hidden>
               {placeholder}
             </option>
           )}
