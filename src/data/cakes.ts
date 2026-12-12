@@ -56,8 +56,8 @@ export const cakes: Cake[] = [
     shortDescription: 'Red velvet layers with cream cheese frosting, elegant crimson decorations.',
     price: 85,
     images: [
-      'https://images.unsplash.com/photo-1586985289071-5a51f3c9e8e8?w=800&q=80',
-      'https://images.unsplash.com/photo-1614707267537-b85aaf00c4b7?w=800&q=80',
+      'https://images.unsplash.com/photo-1541783245831-57d6fb0926d3?w=800&q=80',
+      'https://images.unsplash.com/photo-1606313564200-e75d5e30476c?w=800&q=80',
     ],
     category: 'signature',
     flavors: ['Red Velvet', 'Classic Vanilla', 'Chocolate'],
