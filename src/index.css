@@ -21,10 +21,13 @@
 @layer base {
   * {
     border-color: var(--color-eclat-ivory);
+    box-sizing: border-box;
+    max-width: 100%;
   }
 
   html {
     scroll-behavior: smooth;
+    overflow-x: clip;
   }
 
   body {
@@ -34,6 +37,21 @@
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+    overflow-x: clip;
+    overflow-wrap: break-word;
+    word-break: normal;
+  }
+
+  /* Prevent horizontal overflow on all elements */
+  * {
+    box-sizing: border-box;
+    max-width: 100%;
+  }
+
+  /* Ensure text wraps properly */
+  p, h1, h2, h3, h4, h5, h6, span, div, a, button, label, li {
+    overflow-wrap: break-word;
+    word-break: normal;
   }
 
   ::selection {
@@ -239,4 +257,207 @@
   .drip-animate {
     animation: none !important;
   }
+}
+
+/* ========================================
+   MOBILE RESPONSIVE FIXES & TYPOGRAPHY
+   ======================================== */
+
+/* Responsive fluid typography using clamp() */
+.text-fluid-hero {
+  font-size: clamp(2.5rem, 8vw, 5.5rem);
+  line-height: 1.05;
+}
+
+.text-fluid-title {
+  font-size: clamp(1.75rem, 5vw, 3rem);
+  line-height: 1.15;
+}
+
+.text-fluid-body {
+  font-size: clamp(1rem, 2.5vw, 1.25rem);
+  line-height: 1.6;
+}
+
+/* Hero headline responsive */
+.hero-headline {
+  font-size: clamp(2.25rem, 7vw, 5.5rem);
+  line-height: 1.05;
+  letter-spacing: -0.02em;
+}
+
+/* Ensure hero h1 scales properly */
+@media (max-width: 640px) {
+  .hero-headline {
+    font-size: clamp(2rem, 8vw, 3.5rem);
+  }
+}
+
+/* Mobile-first responsive utilities */
+.container-safe {
+  width: 100%;
+  max-width: 100%;
+  padding-left: 1rem;
+  padding-right: 1rem;
+  box-sizing: border-box;
+}
+
+@media (min-width: 640px) {
+  .container-safe {
+    padding-left: 1.5rem;
+    padding-right: 1.5rem;
+  }
+}
+
+@media (min-width: 1024px) {
+  .container-safe {
+    padding-left: 2rem;
+    padding-right: 2rem;
+  }
+}
+
+/* Flex utilities for mobile */
+.flex-wrap-safe {
+  flex-wrap: wrap;
+}
+
+.flex-item-safe {
+  min-width: 0;
+  flex-shrink: 1;
+}
+
+/* Grid for feature strip - mobile responsive */
+.feature-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+
+@media (min-width: 640px) {
+  .feature-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 1rem;
+  }
+}
+
+.feature-item {
+  min-width: 0;
+  word-break: break-word;
+  overflow-wrap: break-word;
+}
+
+/* Navbar mobile fixes */
+.navbar-mobile {
+  padding-left: 1rem;
+  padding-right: 1rem;
+}
+
+@media (min-width: 640px) {
+  .navbar-mobile {
+    padding-left: 1.5rem;
+    padding-right: 1.5rem;
+  }
+}
+
+.nav-link {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Hero text scaling on mobile */
+.hero-title {
+  font-size: clamp(2.25rem, 8vw, 5.5rem);
+  line-height: 1.05;
+  overflow-wrap: break-word;
+}
+
+.hero-subtitle {
+  font-size: clamp(1rem, 3vw, 1.25rem);
+  line-height: 1.6;
+}
+
+/* Section padding responsive */
+.section-padding {
+  padding-top: 3rem;
+  padding-bottom: 3rem;
+}
+
+@media (min-width: 640px) {
+  .section-padding {
+    padding-top: 4rem;
+    padding-bottom: 4rem;
+  }
+}
+
+@media (min-width: 1024px) {
+  .section-padding {
+    padding-top: 6rem;
+    padding-bottom: 6rem;
+  }
+}
+
+/* Button text wrapping fix */
+.btn-text-wrap {
+  white-space: normal;
+  word-break: normal;
+  overflow-wrap: break-word;
+}
+
+/* Card content overflow fix */
+.card-content-safe {
+  min-width: 0;
+  overflow-wrap: break-word;
+  word-break: normal;
+}
+
+/* Feature strip fix for mobile */
+.feature-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  justify-content: center;
+}
+
+.feature-pill {
+  flex: 1 1 calc(50% - 0.25rem);
+  min-width: 0;
+  text-align: center;
+  padding: 0.5rem 0.75rem;
+  white-space: normal;
+  overflow-wrap: break-word;
+  word-break: normal;
+}
+
+@media (min-width: 640px) {
+  .feature-pill {
+    flex: 1 1 auto;
+    padding: 0.75rem 1rem;
+  }
+}
+
+/* Navigation breadcrumb/text overflow */
+.breadcrumb-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Table/figure overflow */
+.table-responsive {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* Image max-width */
+img, video, canvas, svg {
+  max-width: 100%;
+  height: auto;
+}
+
+/* Form elements max-width */
+input, textarea, select, button {
+  max-width: 100%;
+  box-sizing: border-box;
 }

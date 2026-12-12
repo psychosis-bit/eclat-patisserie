@@ -46,23 +46,23 @@ export function Navigation() {
             : 'bg-transparent'
           }`}
       >
-        <nav className="max-w-7xl mx-auto px-6 py-4" aria-label="Main navigation">
-          <div className="flex items-center justify-between">
+        <nav className="max-w-7xl mx-auto navbar-mobile py-4" aria-label="Main navigation">
+          <div className="flex items-center justify-between min-w-0">
             <Link
               to="/"
-              className="font-serif text-2xl md:text-3xl font-medium text-eclat-chocolate tracking-tight
-                hover:opacity-80 transition-opacity"
+              className="font-serif text-xl md:text-2xl font-medium text-eclat-chocolate tracking-tight
+                hover:opacity-80 transition-opacity flex-shrink-0 truncate"
               aria-label="ÉCLAT PATISSERIE - Home"
             >
               ÉCLAT PATISSERIE
             </Link>
 
-            <div className="hidden md:flex items-center gap-10">
+            <div className="hidden md:flex items-center gap-6 md:gap-10">
               {navigationLinks.map((link) => (
                 <Link
                   key={link.href}
                   to={link.href}
-                  className={`relative font-medium text-sm tracking-wider uppercase transition-colors duration-300
+                  className={`relative font-medium text-sm tracking-wider uppercase transition-colors duration-300 whitespace-nowrap
                     ${location.pathname === link.href || (link.href !== '/' && location.pathname.startsWith(link.href))
                       ? 'text-eclat-chocolate'
                       : 'text-eclat-chocolate/70 hover:text-eclat-chocolate'
@@ -121,7 +121,7 @@ export function Navigation() {
                     <Link
                       key={link.href}
                       to={link.href}
-                      className={`px-4 py-3 text-base font-medium uppercase tracking-wider rounded-lg transition-colors
+                      className={`px-4 py-3 text-base font-medium uppercase tracking-wider rounded-lg transition-colors truncate
                         ${location.pathname === link.href || (link.href !== '/' && location.pathname.startsWith(link.href))
                           ? 'bg-eclat-ivory text-eclat-chocolate'
                           : 'text-eclat-chocolate/70 hover:text-eclat-chocolate hover:bg-eclat-ivory/50'

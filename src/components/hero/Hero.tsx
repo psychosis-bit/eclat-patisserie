@@ -210,7 +210,7 @@ export default function Hero() {
               initial={{ opacity: 0, y: 30 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ delay: 0.3, duration: 0.8 }}
-              className="font-serif text-5xl md:text-6xl lg:text-7xl font-medium leading-[1.1] text-eclat-charcoal tracking-tight"
+              className="font-serif hero-title text-eclat-charcoal tracking-tight"
             >
               ARTISTRY{' '}
               <span className="text-eclat-gold">YOU CAN</span>{' '}
@@ -222,7 +222,7 @@ export default function Hero() {
               initial={{ opacity: 0, y: 20 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ delay: 0.4, duration: 0.8 }}
-              className="mt-8 text-lg md:text-xl text-eclat-chocolate/70 leading-relaxed max-w-xl"
+              className="mt-6 text-fluid-body text-eclat-chocolate/70 leading-relaxed max-w-xl"
             >
               Where imagination meets indulgence. Handcrafted cakes, designed to make every moment unforgettable.
             </motion.p>
@@ -246,23 +246,23 @@ export default function Hero() {
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               transition={{ delay: 0.7, duration: 0.8 }}
-              className="mt-16 flex items-center gap-8 text-sm text-eclat-chocolate/50"
+              className="mt-10 feature-strip"
             >
-              <div className="flex items-center gap-2">
-                <span className="w-2 h-2 rounded-full bg-eclat-gold" />
-                <span>Premium Ingredients</span>
+              <div className="feature-pill">
+                <span className="w-2 h-2 rounded-full bg-eclat-gold inline-block mr-2" />
+                <span className="text-sm text-eclat-chocolate/50">Premium Ingredients</span>
               </div>
-              <div className="flex items-center gap-2">
-                <span className="w-2 h-2 rounded-full bg-eclat-gold" />
-                <span>Handcrafted Daily</span>
+              <div className="feature-pill">
+                <span className="w-2 h-2 rounded-full bg-eclat-gold inline-block mr-2" />
+                <span className="text-sm text-eclat-chocolate/50">Handcrafted Daily</span>
               </div>
-              <div className="flex items-center gap-2">
-                <span className="w-2 h-2 rounded-full bg-eclat-gold" />
-                <span>Custom Designs</span>
+              <div className="feature-pill">
+                <span className="w-2 h-2 rounded-full bg-eclat-gold inline-block mr-2" />
+                <span className="text-sm text-eclat-chocolate/50">Custom Designs</span>
               </div>
-              <div className="flex items-center gap-2">
-                <span className="w-2 h-2 rounded-full bg-eclat-gold" />
-                <span>Nationwide Delivery</span>
+              <div className="feature-pill">
+                <span className="w-2 h-2 rounded-full bg-eclat-gold inline-block mr-2" />
+                <span className="text-sm text-eclat-chocolate/50">Nationwide Delivery</span>
               </div>
             </motion.div>
           </motion.div>
