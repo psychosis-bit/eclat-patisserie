@@ -1,0 +1,293 @@
+name: Playwright E2E Tests
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main, develop]
+  workflow_dispatch:
+    inputs:
+      browser:
+        description: 'Browser to test'
+        required: false
+        default: 'all'
+        type: choice
+        options:
+          - all
+          - chromium
+          - firefox
+          - webkit
+      viewport:
+        description: 'Viewport to test'
+        required: false
+        default: 'all'
+        type: choice
+        options:
+          - all
+          - desktop
+          - tablet
+          - mobile
+
+env:
+  NODE_VERSION: '20'
+
+jobs:
+  test:
+    timeout-minutes: 60
+    runs-on: ubuntu-latest
+    
+    strategy:
+      fail-fast: false
+      matrix:
+        project: [
+          'chromium-desktop',
+          'firefox-desktop', 
+          'webkit-desktop',
+          'chromium-tablet',
+          'webkit-tablet',
+          'chromium-mobile',
+          'webkit-mobile',
+          'chromium-mobile-se',
+          'chromium-mobile-small'
+        ]
+        include:
+          - project: chromium-desktop
+            viewport: desktop
+          - project: firefox-desktop
+            viewport: desktop
+          - project: webkit-desktop
+            viewport: desktop
+          - project: chromium-tablet
+            viewport: tablet
+          - project: webkit-tablet
+            viewport: tablet
+          - project: chromium-mobile
+            viewport: mobile
+          - project: chromium-mobile-se
+            viewport: mobile
+          - project: webkit-mobile
+            viewport: mobile
+          - project: chromium-mobile-small
+            viewport: mobile-small
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install Playwright browsers
+        run: npx playwright install --with-deps
+
+      - name: Build application
+        run: npm run build
+
+      - name: Run Playwright tests
+        run: npx playwright test --project=${{ matrix.project }}
+        env:
+          BASE_URL: http://localhost:5173
+
+      - name: Upload test artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report-${{ matrix.project }}
+          path: |
+            playwright-report/
+            test-results/
+            tests/snapshots/
+          retention-days: 30
+
+      - name: Upload test results (JUnit)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: junit-results-${{ matrix.project }}
+          path: test-results/results.xml
+          retention-days: 30
+
+      - name: Comment PR with test results
+        if: github.event_name == 'pull_request' && always()
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const path = require('path');
+            
+            const resultsPath = 'test-results/results.json';
+            if (fs.existsSync(resultsPath)) {
+              const results = JSON.parse(fs.readFileSync(resultsPath, 'utf8'));
+              const passed = results.suites.reduce((acc, suite) => acc + suite.specs.filter(s => s.results[0]?.status === 'passed').length, 0);
+              const failed = results.suites.reduce((acc, suite) => acc + suite.specs.filter(s => s.results[0]?.status === 'failed').length, 0);
+              const skipped = results.suites.reduce((acc, suite) => acc + suite.specs.filter(s => s.results[0]?.status === 'skipped').length, 0);
+              const total = passed + failed + skipped;
+              const passRate = total > 0 ? ((passed / total) * 100).toFixed(1) : 0;
+              
+              const body = `
+                ## 🧪 Playwright Test Results
+                
+                **Project:** ${{ matrix.project }}
+                **Status:** ${failed > 0 ? '❌ Failed' : '✅ Passed'}
+                
+                | Metric | Count |
+                |--------|-------|
+                | ✅ Passed | ${passed} |
+                | ❌ Failed | ${failed} |
+                | ⏭️ Skipped | ${skipped} |
+                | **Total** | **${total}** |
+                | **Pass Rate** | **${passRate}%** |
+                
+                [View Full Report](${process.env.GITHUB_SERVER_URL}/${{ github.repository }}/actions/runs/${{ github.run_id }})
+              `;
+              
+              await github.rest.issues.createComment({
+                issue_number: context.issue.number,
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                body: body
+              });
+            }
+
+  # Visual regression tests (run on main branch only)
+  visual-regression:
+    needs: test
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install Playwright browsers
+        run: npx playwright install --with-deps
+
+      - name: Run visual regression tests
+        run: npx playwright test --project=chromium-desktop --grep "Visual Regression"
+        env:
+          BASE_URL: http://localhost:5173
+
+      - name: Upload visual regression snapshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: visual-regression-snapshots
+          path: tests/snapshots/
+          retention-days: 30
+
+  # Deploy preview on PR
+  deploy-preview:
+    if: github.event_name == 'pull_request'
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build application
+        run: npm run build
+
+      - name: Deploy to Vercel Preview
+        uses: amondnet/vercel-action@v25
+        if: ${{ secrets.VERCEL_TOKEN != '' }}
+        with:
+          vercel-token: ${{ secrets.VERCEL_TOKEN }}
+          vercel-org-id: ${{ secrets.VERCEL_ORG_ID }}
+          vercel-project-id: ${{ secrets.VERCEL_PROJECT_ID }}
+          vercel-args: '--prod=false'
+          scope: ${{ secrets.VERCEL_ORG_ID }}
+
+  # Production deployment
+  deploy-production:
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    needs: [test, visual-regression]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: production
+    
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build application
+        run: npm run build
+
+      - name: Deploy to Vercel Production
+        uses: amondnet/vercel-action@v25
+        if: ${{ secrets.VERCEL_TOKEN != '' }}
+        with:
+          vercel-token: ${{ secrets.VERCEL_TOKEN }}
+          vercel-org-id: ${{ secrets.VERCEL_ORG_ID }}
+          vercel-project-id: ${{ secrets.VERCEL_PROJECT_ID }}
+          vercel-args: '--prod'
+          scope: ${{ secrets.VERCEL_ORG_ID }}
+
+  # Notify on failure
+  notify-failure:
+    if: failure()
+    needs: [test, visual-regression, deploy-preview, deploy-production]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Send failure notification
+        uses: slackapi/slack-github-action@v1.24.0
+        if: ${{ secrets.SLACK_WEBHOOK_URL != '' }}
+        with:
+          payload: |
+            {
+              "text": "❌ *ÉCLAT PATISSERIE Deployment Failed*",
+              "blocks": [
+                {
+                  "type": "section",
+                  "text": {
+                    "type": "mrkdwn",
+                    "text": "*Deployment failed!* Check the workflow run for details."
+                  }
+                },
+                {
+                  "type": "section",
+                  "fields": [
+                    { "type": "mrkdwn", "text": "*Repository:* ${{ github.repository }}" },
+                    { "type": "mrkdwn", "text": "*Branch:* ${{ github.ref }}" },
+                    { "type": "mrkdwn", "text": "*Commit:* ${{ github.sha }}" },
+                    { "type": "mrkdwn", "text": "*Run:* <${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}|View Run>" }
+                  ]
+                }
+              }
+            }
+            webhook-url: ${{ secrets.SLACK_WEBHOOK_URL }}
