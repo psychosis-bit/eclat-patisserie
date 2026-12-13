@@ -2,8 +2,19 @@ import { promises as fs } from 'fs';
 import path from 'path';
 import type { CreateOrderInput, OrderResponse } from '../src/lib/schemas.js';
 
-const DATA_DIR = path.resolve(process.cwd(), 'data');
+const IS_VERCEL = process.env.VERCEL === '1';
+const IS_PRODUCTION = process.env.NODE_ENV === 'production';
+const USE_TMP_STORAGE = (IS_VERCEL || IS_PRODUCTION) && !process.env.DATABASE_URL && !process.env.SUPABASE_URL;
+
+const DATA_DIR = USE_TMP_STORAGE
+  ? '/tmp'
+  : path.resolve(process.cwd(), 'data');
+
 const ORDERS_FILE = path.join(DATA_DIR, 'orders.json');
+
+if (USE_TMP_STORAGE) {
+  console.warn('[orderStore] No DATABASE_URL/SUPABASE_URL set — using ephemeral /tmp/orders.json on Vercel. Orders will be lost on cold starts. Set a database env var for persistence.');
+}
 
 interface StoredOrder extends CreateOrderInput {
   orderId: string;
@@ -280,7 +291,11 @@ function createOrderAdapter(): OrderAdapter {
     console.log('[orderStore] Using Supabase adapter');
     return new SupabaseAdapter();
   }
-  console.log('[orderStore] Using JSON file adapter (development)');
+  if (USE_TMP_STORAGE) {
+    console.log('[orderStore] Using JSON file adapter (Vercel ephemeral /tmp)');
+  } else {
+    console.log('[orderStore] Using JSON file adapter (development)');
+  }
   return new JsonFileAdapter();
 }
 
