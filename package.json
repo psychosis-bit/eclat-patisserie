@@ -32,7 +32,9 @@
     "zustand": "^5.1.0"
   },
   "devDependencies": {
+    "@neondatabase/serverless": "^1.2.2",
     "@playwright/test": "^1.66.0",
+    "@supabase/supabase-js": "^2.120.0",
     "@tailwindcss/postcss": "^4.3.5",
     "@types/node": "^26.6.12",
     "@types/react": "^19.3.0",
@@ -43,6 +45,7 @@
     "autoprefixer": "^10.7.1",
     "oxlint": "^1.94.0",
     "postcss": "^8.5.34",
+    "resend": "^6.44.0",
     "tailwindcss": "^4.3.5",
     "tsx": "^4.23.15",
     "typescript": "~7.0.2",

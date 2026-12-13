@@ -73,7 +73,7 @@ export interface Order {
   deliveryType: 'delivery' | 'pickup';
 }
 
-export type OrderStatus = 'pending' | 'confirmed' | 'preparing' | 'ready' | 'delivered' | 'cancelled';
+export type OrderStatus = 'pending' | 'confirmed' | 'baking' | 'out_for_delivery' | 'completed' | 'cancelled';
 
 export interface CustomerInfo {
   name: string;

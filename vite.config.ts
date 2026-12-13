@@ -33,6 +33,9 @@ async function getPricingModule() {
   return import('./api/lib/pricing.ts')
 }
 
+// Admin password for local dev (falls back to this if ADMIN_PASSWORD not set)
+const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'eclat-admin-2026';
+
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [
@@ -101,6 +104,89 @@ export default defineConfig({
             res.end(JSON.stringify(result))
           } catch (error) {
             console.error('[dev] Order API error:', error)
+            res.statusCode = 500
+            res.setHeader('Content-Type', 'application/json')
+            res.end(JSON.stringify({ success: false, message: 'Internal server error' }))
+          }
+        })
+      },
+    },
+    // Vite dev middleware for /api/admin/orders
+    {
+      name: 'api-admin-orders-middleware',
+      configureServer(server) {
+        server.middlewares.use('/api/admin/orders', async (req, res) => {
+          // Auth check
+          const authHeader = req.headers.authorization;
+          if (!authHeader || !authHeader.startsWith('Bearer ')) {
+            res.statusCode = 401
+            res.setHeader('Content-Type', 'application/json')
+            res.end(JSON.stringify({ success: false, message: 'Unauthorized' }))
+            return
+          }
+          const token = authHeader.slice(7)
+          if (token !== ADMIN_PASSWORD) {
+            res.statusCode = 401
+            res.setHeader('Content-Type', 'application/json')
+            res.end(JSON.stringify({ success: false, message: 'Unauthorized' }))
+            return
+          }
+
+          try {
+            // Import orderStore functions dynamically
+            const { listOrders, updateOrderStatus } = await import('./api/lib/orderStore.ts')
+
+            if (req.method === 'GET') {
+              const orders = await listOrders()
+              res.statusCode = 200
+              res.setHeader('Content-Type', 'application/json')
+              res.end(JSON.stringify({ success: true, orders }))
+              return
+            }
+
+            if (req.method === 'PATCH') {
+              const body = await new Promise<string>((resolve) => {
+                let data = ''
+                req.on('data', chunk => data += chunk)
+                req.on('end', () => resolve(data))
+              })
+              const { id, status } = JSON.parse(body)
+              
+              if (!id || !status) {
+                res.statusCode = 400
+                res.setHeader('Content-Type', 'application/json')
+                res.end(JSON.stringify({ success: false, message: 'Missing required fields: id and status' }))
+                return
+              }
+
+              const validStatuses = ['pending', 'confirmed', 'baking', 'out_for_delivery', 'completed', 'cancelled']
+              if (!validStatuses.includes(status)) {
+                res.statusCode = 400
+                res.setHeader('Content-Type', 'application/json')
+                res.end(JSON.stringify({ success: false, message: `Invalid status. Must be one of: ${validStatuses.join(', ')}` }))
+                return
+              }
+
+              const order = await updateOrderStatus(id, status as any)
+              
+              if (!order) {
+                res.statusCode = 404
+                res.setHeader('Content-Type', 'application/json')
+                res.end(JSON.stringify({ success: false, message: 'Order not found' }))
+                return
+              }
+
+              res.statusCode = 200
+              res.setHeader('Content-Type', 'application/json')
+              res.end(JSON.stringify({ success: true, order }))
+              return
+            }
+
+            res.statusCode = 405
+            res.setHeader('Content-Type', 'application/json')
+            res.end(JSON.stringify({ success: false, message: 'Method not allowed' }))
+          } catch (error) {
+            console.error('[dev] Admin API error:', error)
             res.statusCode = 500
             res.setHeader('Content-Type', 'application/json')
             res.end(JSON.stringify({ success: false, message: 'Internal server error' }))

@@ -6,6 +6,7 @@ import Cakes from './pages/Cakes';
 import Customizer from './pages/Customizer';
 import ProductDetail from './pages/ProductDetail';
 import Checkout from './pages/Checkout';
+import Admin from './pages/Admin';
 import './index.css';
 
 function App() {
@@ -19,6 +20,7 @@ function App() {
             <Route path="/customizer" element={<Customizer />} />
             <Route path="/cake/:id" element={<ProductDetail />} />
             <Route path="/checkout" element={<Checkout />} />
+            <Route path="/admin" element={<Admin />} />
           </Routes>
         </Layout>
       </Router>

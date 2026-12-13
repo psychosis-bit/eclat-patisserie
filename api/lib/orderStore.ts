@@ -1,6 +1,81 @@
 import { promises as fs } from 'fs';
 import path from 'path';
-import type { CreateOrderInput, OrderResponse } from '../src/lib/schemas.js';
+
+// --- Type Definitions (duplicated from src/lib/schemas.ts for API compatibility) ---
+
+interface CakeSize {
+  id: string;
+  name: string;
+  servings: number;
+  price: number;
+  diameter: number;
+  height: number;
+  tiers: number;
+}
+
+interface CustomizationOptions {
+  size: string;
+  tiers: number;
+  flavor: string;
+  frostingColor: string;
+  decorationStyle: string;
+  personalizedText?: string;
+  toppings: string[];
+}
+
+interface CartItemInput {
+  id: string;
+  cakeId: string;
+  name: string;
+  price: number;
+  quantity: number;
+  size: CakeSize;
+  image: string;
+  customizations?: CustomizationOptions;
+  isCustom?: boolean;
+}
+
+interface CustomerInfoInput {
+  name: string;
+  phone: string;
+  email: string;
+  address?: string;
+  city?: string;
+  zipCode?: string;
+  deliveryType: 'delivery' | 'pickup';
+  preferredDate: string;
+  preferredTime: string;
+  instructions?: string;
+  pickupLocation?: string;
+}
+
+interface CreateOrderInput {
+  items: CartItemInput[];
+  customer: CustomerInfoInput;
+  subtotal: number;
+  tax: number;
+  deliveryFee: number;
+  total: number;
+}
+
+interface OrderResponse {
+  success: boolean;
+  orderId?: string;
+  orderRef?: string;
+  message?: string;
+  errors?: Record<string, string[]>;
+}
+
+type OrderStatus = 'pending' | 'confirmed' | 'baking' | 'out_for_delivery' | 'completed' | 'cancelled';
+
+interface StoredOrder extends CreateOrderInput {
+  orderId: string;
+  orderRef: string;
+  status: OrderStatus;
+  createdAt: string;
+}
+
+// --- Configuration ---
 
 const IS_VERCEL = process.env.VERCEL === '1';
 const IS_PRODUCTION = process.env.NODE_ENV === 'production';
@@ -16,19 +91,14 @@ if (USE_TMP_STORAGE) {
   console.warn('[orderStore] No DATABASE_URL/SUPABASE_URL set — using ephemeral /tmp/orders.json on Vercel. Orders will be lost on cold starts. Set a database env var for persistence.');
 }
 
-interface StoredOrder extends CreateOrderInput {
-  orderId: string;
-  orderRef: string;
-  status: 'pending' | 'confirmed' | 'preparing' | 'ready' | 'delivered' | 'cancelled';
-  createdAt: string;
-}
-
 // --- Production Adapters ---
 
 interface OrderAdapter {
   saveOrder(order: StoredOrder): Promise<void>;
   getOrderByRef(orderRef: string): Promise<StoredOrder | null>;
   getOrderById(orderId: string): Promise<StoredOrder | null>;
+  listOrders(): Promise<StoredOrder[]>;
+  updateOrderStatus(idOrRef: string, status: OrderStatus): Promise<StoredOrder | null>;
 }
 
 // JSON File Adapter (Development / Fallback)
@@ -74,6 +144,20 @@ class JsonFileAdapter implements OrderAdapter {
     const orders = await this.readOrders();
     return orders.find(o => o.orderId === orderId) || null;
   }
+
+  async listOrders(): Promise<StoredOrder[]> {
+    const orders = await this.readOrders();
+    return orders.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+  }
+
+  async updateOrderStatus(idOrRef: string, status: OrderStatus): Promise<StoredOrder | null> {
+    const orders = await this.readOrders();
+    const index = orders.findIndex(o => o.orderId === idOrRef || o.orderRef === idOrRef);
+    if (index === -1) return null;
+    orders[index].status = status;
+    await this.writeOrders(orders);
+    return orders[index];
+  }
 }
 
 // Neon/PostgreSQL Adapter (Production)
@@ -88,12 +172,12 @@ class NeonAdapter implements OrderAdapter {
     if (!this.sql) {
       const { neon } = await import('@neondatabase/serverless');
       this.sql = neon(process.env.DATABASE_URL!);
-      // Ensure table exists
+      // Ensure table exists with status column
       await this.sql`
         CREATE TABLE IF NOT EXISTS orders (
           order_id TEXT PRIMARY KEY,
           order_ref TEXT UNIQUE NOT NULL,
-          status TEXT NOT NULL DEFAULT 'pending',
+          status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'confirmed', 'baking', 'out_for_delivery', 'completed', 'cancelled')),
           customer JSONB NOT NULL,
           items JSONB NOT NULL,
           subtotal NUMERIC(10,2) NOT NULL,
@@ -103,6 +187,15 @@ class NeonAdapter implements OrderAdapter {
           created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         )
       `;
+      // Add status check constraint if not exists (for existing tables)
+      try {
+        await this.sql`
+          ALTER TABLE orders DROP CONSTRAINT IF EXISTS orders_status_check;
+          ALTER TABLE orders ADD CONSTRAINT orders_status_check CHECK (status IN ('pending', 'confirmed', 'baking', 'out_for_delivery', 'completed', 'cancelled'));
+        `;
+      } catch {
+        // Ignore if constraint already exists
+      }
     }
     return this.sql;
   }
@@ -132,6 +225,21 @@ class NeonAdapter implements OrderAdapter {
   async getOrderById(orderId: string): Promise<StoredOrder | null> {
     const sql = await this.getClient();
     const result = await sql`SELECT * FROM orders WHERE order_id = ${orderId} LIMIT 1`;
+    return result[0] ? this.mapRow(result[0]) : null;
+  }
+
+  async listOrders(): Promise<StoredOrder[]> {
+    const sql = await this.getClient();
+    const result = await sql`SELECT * FROM orders ORDER BY created_at DESC`;
+    return result.map((row: any) => this.mapRow(row));
+  }
+
+  async updateOrderStatus(idOrRef: string, status: OrderStatus): Promise<StoredOrder | null> {
+    const sql = await this.getClient();
+    const result = await sql`
+      UPDATE orders SET status = ${status} WHERE order_id = ${idOrRef} OR order_ref = ${idOrRef}
+      RETURNING *
+    `;
     return result[0] ? this.mapRow(result[0]) : null;
   }
 
@@ -206,6 +314,28 @@ class SupabaseAdapter implements OrderAdapter {
       .from('orders')
       .select('*')
       .eq('order_id', orderId)
+      .single();
+    if (error || !data) return null;
+    return this.mapRow(data);
+  }
+
+  async listOrders(): Promise<StoredOrder[]> {
+    const client = await this.getClient();
+    const { data, error } = await client
+      .from('orders')
+      .select('*')
+      .order('created_at', { ascending: false });
+    if (error || !data) return [];
+    return data.map((row: any) => this.mapRow(row));
+  }
+
+  async updateOrderStatus(idOrRef: string, status: OrderStatus): Promise<StoredOrder | null> {
+    const client = await this.getClient();
+    const { data, error } = await client
+      .from('orders')
+      .update({ status })
+      .or(`order_id.eq.${idOrRef},order_ref.eq.${idOrRef}`)
+      .select()
       .single();
     if (error || !data) return null;
     return this.mapRow(data);
@@ -315,7 +445,7 @@ function createNotificationAdapters(): NotificationAdapter[] {
 // --- Formatting Helpers ---
 
 function formatOrderNotification(order: StoredOrder): any {
-  const itemsSummary = order.items.map(item => 
+  const itemsSummary = order.items.map((item: any) => 
     `${item.quantity}x ${item.name} (${item.size?.name || 'Custom'}) - $${(item.price * item.quantity).toFixed(2)}`
   ).join('\n');
 
@@ -346,7 +476,7 @@ function formatOrderNotification(order: StoredOrder): any {
 }
 
 function formatOrderEmailHtml(order: StoredOrder): string {
-  const itemsHtml = order.items.map(item => `
+  const itemsHtml = order.items.map((item: any) => `
     <tr>
       <td style="padding: 12px; border-bottom: 1px solid #e8d5d5;">${item.quantity}x ${item.name}</td>
       <td style="padding: 12px; border-bottom: 1px solid #e8d5d5;">${item.size?.name || 'Custom'}</td>
@@ -470,6 +600,16 @@ export async function getOrderByRef(orderRef: string): Promise<StoredOrder | nul
 export async function getOrderById(orderId: string): Promise<StoredOrder | null> {
   const orderAdapter = getAdapter();
   return orderAdapter.getOrderById(orderId);
+}
+
+export async function listOrders(): Promise<StoredOrder[]> {
+  const orderAdapter = getAdapter();
+  return orderAdapter.listOrders();
+}
+
+export async function updateOrderStatus(idOrRef: string, status: OrderStatus): Promise<StoredOrder | null> {
+  const orderAdapter = getAdapter();
+  return orderAdapter.updateOrderStatus(idOrRef, status);
 }
 
 function generateOrderRef(): string {
