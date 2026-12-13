@@ -1,0 +1,464 @@
+import { promises as fs } from 'fs';
+import path from 'path';
+import type { CreateOrderInput, OrderResponse } from '../src/lib/schemas.js';
+
+const DATA_DIR = path.resolve(process.cwd(), 'data');
+const ORDERS_FILE = path.join(DATA_DIR, 'orders.json');
+
+interface StoredOrder extends CreateOrderInput {
+  orderId: string;
+  orderRef: string;
+  status: 'pending' | 'confirmed' | 'preparing' | 'ready' | 'delivered' | 'cancelled';
+  createdAt: string;
+}
+
+// --- Production Adapters ---
+
+interface OrderAdapter {
+  saveOrder(order: StoredOrder): Promise<void>;
+  getOrderByRef(orderRef: string): Promise<StoredOrder | null>;
+  getOrderById(orderId: string): Promise<StoredOrder | null>;
+}
+
+// JSON File Adapter (Development / Fallback)
+class JsonFileAdapter implements OrderAdapter {
+  private async ensureDataDir(): Promise<void> {
+    try {
+      await fs.access(DATA_DIR);
+    } catch {
+      await fs.mkdir(DATA_DIR, { recursive: true });
+    }
+  }
+
+  private async readOrders(): Promise<StoredOrder[]> {
+    await this.ensureDataDir();
+    try {
+      const content = await fs.readFile(ORDERS_FILE, 'utf-8');
+      return JSON.parse(content) as StoredOrder[];
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+        return [];
+      }
+      throw error;
+    }
+  }
+
+  private async writeOrders(orders: StoredOrder[]): Promise<void> {
+    await this.ensureDataDir();
+    await fs.writeFile(ORDERS_FILE, JSON.stringify(orders, null, 2), 'utf-8');
+  }
+
+  async saveOrder(order: StoredOrder): Promise<void> {
+    const orders = await this.readOrders();
+    orders.push(order);
+    await this.writeOrders(orders);
+  }
+
+  async getOrderByRef(orderRef: string): Promise<StoredOrder | null> {
+    const orders = await this.readOrders();
+    return orders.find(o => o.orderRef === orderRef) || null;
+  }
+
+  async getOrderById(orderId: string): Promise<StoredOrder | null> {
+    const orders = await this.readOrders();
+    return orders.find(o => o.orderId === orderId) || null;
+  }
+}
+
+// Neon/PostgreSQL Adapter (Production)
+class NeonAdapter implements OrderAdapter {
+  private sql: any;
+
+  constructor() {
+    // Lazy-load to avoid build-time dependency issues
+  }
+
+  private async getClient() {
+    if (!this.sql) {
+      const { neon } = await import('@neondatabase/serverless');
+      this.sql = neon(process.env.DATABASE_URL!);
+      // Ensure table exists
+      await this.sql`
+        CREATE TABLE IF NOT EXISTS orders (
+          order_id TEXT PRIMARY KEY,
+          order_ref TEXT UNIQUE NOT NULL,
+          status TEXT NOT NULL DEFAULT 'pending',
+          customer JSONB NOT NULL,
+          items JSONB NOT NULL,
+          subtotal NUMERIC(10,2) NOT NULL,
+          tax NUMERIC(10,2) NOT NULL,
+          delivery_fee NUMERIC(10,2) NOT NULL,
+          total NUMERIC(10,2) NOT NULL,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+      `;
+    }
+    return this.sql;
+  }
+
+  async saveOrder(order: StoredOrder): Promise<void> {
+    const sql = await this.getClient();
+    await sql`
+      INSERT INTO orders (order_id, order_ref, status, customer, items, subtotal, tax, delivery_fee, total, created_at)
+      VALUES (${order.orderId}, ${order.orderRef}, ${order.status}, ${JSON.stringify(order.customer)}, ${JSON.stringify(order.items)}, ${order.subtotal}, ${order.tax}, ${order.deliveryFee}, ${order.total}, ${order.createdAt})
+      ON CONFLICT (order_id) DO UPDATE SET
+        status = EXCLUDED.status,
+        customer = EXCLUDED.customer,
+        items = EXCLUDED.items,
+        subtotal = EXCLUDED.subtotal,
+        tax = EXCLUDED.tax,
+        delivery_fee = EXCLUDED.delivery_fee,
+        total = EXCLUDED.total
+    `;
+  }
+
+  async getOrderByRef(orderRef: string): Promise<StoredOrder | null> {
+    const sql = await this.getClient();
+    const result = await sql`SELECT * FROM orders WHERE order_ref = ${orderRef} LIMIT 1`;
+    return result[0] ? this.mapRow(result[0]) : null;
+  }
+
+  async getOrderById(orderId: string): Promise<StoredOrder | null> {
+    const sql = await this.getClient();
+    const result = await sql`SELECT * FROM orders WHERE order_id = ${orderId} LIMIT 1`;
+    return result[0] ? this.mapRow(result[0]) : null;
+  }
+
+  private mapRow(row: any): StoredOrder {
+    return {
+      orderId: row.order_id,
+      orderRef: row.order_ref,
+      status: row.status,
+      customer: row.customer,
+      items: row.items,
+      subtotal: Number(row.subtotal),
+      tax: Number(row.tax),
+      deliveryFee: Number(row.delivery_fee),
+      total: Number(row.total),
+      createdAt: row.created_at,
+    } as StoredOrder;
+  }
+}
+
+// Supabase Adapter (Production)
+class SupabaseAdapter implements OrderAdapter {
+  private client: any;
+
+  constructor() {
+    // Lazy-load to avoid build-time dependency issues
+  }
+
+  private async getClient() {
+    if (!this.client) {
+      const { createClient } = await import('@supabase/supabase-js');
+      this.client = createClient(
+        process.env.SUPABASE_URL!,
+        process.env.SUPABASE_SERVICE_ROLE_KEY!
+      );
+    }
+    return this.client;
+  }
+
+  async saveOrder(order: StoredOrder): Promise<void> {
+    const client = await this.getClient();
+    const { error } = await client
+      .from('orders')
+      .upsert({
+        order_id: order.orderId,
+        order_ref: order.orderRef,
+        status: order.status,
+        customer: order.customer,
+        items: order.items,
+        subtotal: order.subtotal,
+        tax: order.tax,
+        delivery_fee: order.deliveryFee,
+        total: order.total,
+        created_at: order.createdAt,
+      }, { onConflict: 'order_id' });
+    if (error) throw error;
+  }
+
+  async getOrderByRef(orderRef: string): Promise<StoredOrder | null> {
+    const client = await this.getClient();
+    const { data, error } = await client
+      .from('orders')
+      .select('*')
+      .eq('order_ref', orderRef)
+      .single();
+    if (error || !data) return null;
+    return this.mapRow(data);
+  }
+
+  async getOrderById(orderId: string): Promise<StoredOrder | null> {
+    const client = await this.getClient();
+    const { data, error } = await client
+      .from('orders')
+      .select('*')
+      .eq('order_id', orderId)
+      .single();
+    if (error || !data) return null;
+    return this.mapRow(data);
+  }
+
+  private mapRow(row: any): StoredOrder {
+    return {
+      orderId: row.order_id,
+      orderRef: row.order_ref,
+      status: row.status,
+      customer: row.customer,
+      items: row.items,
+      subtotal: Number(row.subtotal),
+      tax: Number(row.tax),
+      deliveryFee: Number(row.delivery_fee),
+      total: Number(row.total),
+      createdAt: row.created_at,
+    } as StoredOrder;
+  }
+}
+
+// --- Notification Adapters ---
+
+interface NotificationAdapter {
+  sendOrderNotification(order: StoredOrder): Promise<void>;
+}
+
+class WebhookNotificationAdapter implements NotificationAdapter {
+  async sendOrderNotification(order: StoredOrder): Promise<void> {
+    const webhookUrl = process.env.ORDER_WEBHOOK_URL;
+    if (!webhookUrl) return;
+
+    const payload = formatOrderNotification(order);
+    
+    try {
+      const response = await fetch(webhookUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      if (!response.ok) {
+        console.warn('Webhook notification failed:', response.status, await response.text());
+      }
+    } catch (error) {
+      console.warn('Webhook notification error:', error);
+    }
+  }
+}
+
+class ResendNotificationAdapter implements NotificationAdapter {
+  async sendOrderNotification(order: StoredOrder): Promise<void> {
+    const apiKey = process.env.RESEND_API_KEY;
+    const toEmail = process.env.BAKERY_NOTIFY_EMAIL;
+    if (!apiKey || !toEmail) return;
+
+    const { Resend } = await import('resend');
+    const resend = new Resend(apiKey);
+
+    const html = formatOrderEmailHtml(order);
+    
+    try {
+      await resend.emails.send({
+        from: 'ÉCLAT Patisserie <orders@eclat-patisserie.com>',
+        to: toEmail,
+        subject: `New Order: ${order.orderRef}`,
+        html,
+      });
+    } catch (error) {
+      console.warn('Resend notification error:', error);
+    }
+  }
+}
+
+// --- Adapter Factory ---
+
+function createOrderAdapter(): OrderAdapter {
+  // Priority: Neon > Supabase > JSON File
+  if (process.env.DATABASE_URL) {
+    console.log('[orderStore] Using Neon/PostgreSQL adapter');
+    return new NeonAdapter();
+  }
+  if (process.env.SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY) {
+    console.log('[orderStore] Using Supabase adapter');
+    return new SupabaseAdapter();
+  }
+  console.log('[orderStore] Using JSON file adapter (development)');
+  return new JsonFileAdapter();
+}
+
+function createNotificationAdapters(): NotificationAdapter[] {
+  const adapters: NotificationAdapter[] = [];
+  
+  if (process.env.ORDER_WEBHOOK_URL) {
+    adapters.push(new WebhookNotificationAdapter());
+  }
+  if (process.env.RESEND_API_KEY && process.env.BAKERY_NOTIFY_EMAIL) {
+    adapters.push(new ResendNotificationAdapter());
+  }
+  
+  return adapters;
+}
+
+// --- Formatting Helpers ---
+
+function formatOrderNotification(order: StoredOrder): any {
+  const itemsSummary = order.items.map(item => 
+    `${item.quantity}x ${item.name} (${item.size?.name || 'Custom'}) - $${(item.price * item.quantity).toFixed(2)}`
+  ).join('\n');
+
+  return {
+    text: `🎂 New Order: ${order.orderRef}`,
+    blocks: [
+      { type: 'header', text: { type: 'plain_text', text: `🎂 New Order: ${order.orderRef}` } },
+      { type: 'section', fields: [
+        { type: 'mrkdwn', text: `*Order ID:* ${order.orderId}` },
+        { type: 'mrkdwn', text: `*Status:* ${order.status}` },
+        { type: 'mrkdwn', text: `*Customer:* ${order.customer.name}` },
+        { type: 'mrkdwn', text: `*Email:* ${order.customer.email}` },
+        { type: 'mrkdwn', text: `*Phone:* ${order.customer.phone}` },
+        { type: 'mrkdwn', text: `*Type:* ${order.customer.deliveryType}` },
+      ]},
+      { type: 'section', text: { type: 'mrkdwn', text: `*Delivery:* ${order.customer.deliveryType === 'delivery' ? order.customer.address + ', ' + order.customer.city + ' ' + order.customer.zipCode : 'Pickup at bakery'}` }},
+      { type: 'section', text: { type: 'mrkdwn', text: `*Preferred:* ${order.customer.preferredDate} at ${order.customer.preferredTime}` }},
+      { type: 'divider' },
+      { type: 'section', text: { type: 'mrkdwn', text: `*Items:*\n${itemsSummary}` }},
+      { type: 'section', fields: [
+        { type: 'mrkdwn', text: `*Subtotal:* $${order.subtotal.toFixed(2)}` },
+        { type: 'mrkdwn', text: `*Tax:* $${order.tax.toFixed(2)}` },
+        { type: 'mrkdwn', text: `*Delivery:* $${order.deliveryFee.toFixed(2)}` },
+        { type: 'mrkdwn', text: `*Total:* $${order.total.toFixed(2)}` },
+      ]},
+    ],
+  };
+}
+
+function formatOrderEmailHtml(order: StoredOrder): string {
+  const itemsHtml = order.items.map(item => `
+    <tr>
+      <td style="padding: 12px; border-bottom: 1px solid #e8d5d5;">${item.quantity}x ${item.name}</td>
+      <td style="padding: 12px; border-bottom: 1px solid #e8d5d5;">${item.size?.name || 'Custom'}</td>
+      <td style="padding: 12px; border-bottom: 1px solid #e8d5d5; text-align: right;">$${(item.price * item.quantity).toFixed(2)}</td>
+    </tr>
+  `).join('');
+
+  return `
+    <!DOCTYPE html>
+    <html>
+    <head>
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    </head>
+    <body style="font-family: Georgia, serif; max-width: 600px; margin: 0 auto; padding: 20px; background: #FFFDF8;">
+      <div style="background: white; border-radius: 16px; padding: 32px; box-shadow: 0 4px 20px rgba(61,43,31,0.08);">
+        <h1 style="color: #3D2B1F; font-family: 'Playfair Display', Georgia, serif; margin: 0 0 8px; font-size: 28px;">New Order Received</h1>
+        <p style="color: #C9A876; font-size: 18px; margin: 0 0 24px;">${order.orderRef}</p>
+        
+        <div style="background: #F5F0E8; border-radius: 12px; padding: 20px; margin-bottom: 24px;">
+          <h2 style="color: #3D2B1F; margin: 0 0 16px; font-size: 18px;">Customer Details</h2>
+          <p style="margin: 4px 0; color: #3D2B1F;"><strong>Name:</strong> ${order.customer.name}</p>
+          <p style="margin: 4px 0; color: #3D2B1F;"><strong>Email:</strong> ${order.customer.email}</p>
+          <p style="margin: 4px 0; color: #3D2B1F;"><strong>Phone:</strong> ${order.customer.phone}</p>
+          <p style="margin: 4px 0; color: #3D2B1F;"><strong>Type:</strong> ${order.customer.deliveryType === 'delivery' ? 'Delivery' : 'Pickup'}</p>
+          ${order.customer.deliveryType === 'delivery' ? `
+            <p style="margin: 4px 0; color: #3D2B1F;"><strong>Address:</strong> ${order.customer.address}, ${order.customer.city} ${order.customer.zipCode}</p>
+          ` : ''}
+          <p style="margin: 4px 0; color: #3D2B1F;"><strong>Preferred:</strong> ${order.customer.preferredDate} at ${order.customer.preferredTime}</p>
+          ${order.customer.instructions ? `<p style="margin: 4px 0; color: #3D2B1F;"><strong>Notes:</strong> ${order.customer.instructions}</p>` : ''}
+        </div>
+
+        <h2 style="color: #3D2B1F; margin: 24px 0 16px; font-size: 18px;">Items</h2>
+        <table style="width: 100%; border-collapse: collapse;">
+          <thead>
+            <tr style="background: #F5F0E8;">
+              <th style="padding: 12px; text-align: left; color: #3D2B1F;">Item</th>
+              <th style="padding: 12px; text-align: left; color: #3D2B1F;">Size</th>
+              <th style="padding: 12px; text-align: right; color: #3D2B1F;">Total</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${itemsHtml}
+          </tbody>
+        </table>
+
+        <div style="margin-top: 24px; padding-top: 16px; border-top: 2px solid #C9A876;">
+          <p style="margin: 4px 0; color: #3D2B1F;"><strong>Subtotal:</strong> $${order.subtotal.toFixed(2)}</p>
+          <p style="margin: 4px 0; color: #3D2B1F;"><strong>Tax (8%):</strong> $${order.tax.toFixed(2)}</p>
+          <p style="margin: 4px 0; color: #3D2B1F;"><strong>Delivery:</strong> ${order.deliveryFee === 0 ? 'Free' : '$' + order.deliveryFee.toFixed(2)}</p>
+          <p style="margin: 16px 0 0; font-size: 20px; color: #3D2B1F;"><strong>Total: $${order.total.toFixed(2)}</strong></p>
+        </div>
+
+        <p style="margin-top: 32px; color: #999; font-size: 14px;">Order placed at ${new Date(order.createdAt).toLocaleString()}</p>
+      </div>
+    </body>
+    </html>
+  `;
+}
+
+// --- Public API ---
+
+let adapter: OrderAdapter | null = null;
+let notificationAdapters: NotificationAdapter[] | null = null;
+
+function getAdapter(): OrderAdapter {
+  if (!adapter) adapter = createOrderAdapter();
+  return adapter;
+}
+
+function getNotificationAdapters(): NotificationAdapter[] {
+  if (!notificationAdapters) notificationAdapters = createNotificationAdapters();
+  return notificationAdapters;
+}
+
+export async function createOrder(input: CreateOrderInput): Promise<OrderResponse> {
+  try {
+    const orderAdapter = getAdapter();
+    const notifiers = getNotificationAdapters();
+    
+    const orderId = `ord_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
+    const orderRef = generateOrderRef();
+    
+    const newOrder: StoredOrder = {
+      ...input,
+      orderId,
+      orderRef,
+      status: 'pending',
+      createdAt: new Date().toISOString(),
+    };
+    
+    await orderAdapter.saveOrder(newOrder);
+    
+    // Fire-and-forget notifications (don't block order response)
+    for (const notifier of notifiers) {
+      notifier.sendOrderNotification(newOrder).catch(err => 
+        console.warn('Notification failed (non-blocking):', err)
+      );
+    }
+    
+    return {
+      success: true,
+      orderId,
+      orderRef,
+      message: 'Order created successfully',
+    };
+  } catch (error) {
+    console.error('Failed to create order:', error);
+    return {
+      success: false,
+      message: 'Failed to create order. Please try again.',
+    };
+  }
+}
+
+export async function getOrderByRef(orderRef: string): Promise<StoredOrder | null> {
+  const orderAdapter = getAdapter();
+  return orderAdapter.getOrderByRef(orderRef);
+}
+
+export async function getOrderById(orderId: string): Promise<StoredOrder | null> {
+  const orderAdapter = getAdapter();
+  return orderAdapter.getOrderById(orderId);
+}
+
+function generateOrderRef(): string {
+  const timestamp = Date.now().toString(36).toUpperCase();
+  const random = Math.random().toString(36).substring(2, 8).toUpperCase();
+  return `EC-${timestamp}-${random}`;
+}

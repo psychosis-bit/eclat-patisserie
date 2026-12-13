@@ -9,6 +9,7 @@ import { cakeSizes } from '../data/cakes';
 import { useCartStore } from '../stores/cartStore';
 import { useToast } from '../components/ui/Toast';
 import type { CustomizationOptions } from '../types';
+import { calculateCustomCakePrice } from '../lib/pricing';
 
 const flavors = [
   'Vanilla Bean', 'Chocolate', 'Red Velvet', 'Lemon', 'Strawberry',
@@ -77,24 +78,9 @@ export default function CustomizerPage() {
   );
 
   const basePrice = useMemo(() => {
-    let price = selectedSize.price;
-    
-    if (customization.tiers === 2) price += 80;
-    if (customization.tiers === 3) price += 200;
-    
-    const premiumFlavors = ['Dark Chocolate 70%', 'Pistachio', 'Salted Caramel'];
-    if (premiumFlavors.includes(customization.flavor)) price += 15;
-    
-    if (customization.frostingColor !== 'Ivory' && customization.frostingColor !== 'White') price += 10;
-    
-    const premiumDecorations = ['Gold Leaf', 'Sugar Flowers', 'Mirror Glaze', 'Ruffled'];
-    if (premiumDecorations.some(d => customization.decorationStyle.includes(d))) price += 30;
-    
-    if (customization.personalizedText) price += 15;
-    
-    price += customization.toppings.length * 5;
-    
-    return price;
+    if (!selectedSize) return 0;
+    const { unitPrice } = calculateCustomCakePrice({ size: selectedSize, customizations: customization });
+    return unitPrice;
   }, [selectedSize, customization]);
 
   const handleChange = (key: keyof CustomizationOptions, value: any) => {
@@ -332,7 +318,7 @@ export default function CustomizerPage() {
                   maxLength={30}
                 />
                 <p className="text-xs text-eclat-chocolate/50 mt-1">
-                  {customization.personalizedText.length}/30 characters
+                  {customization.personalizedText?.length ?? 0}/30 characters
                 </p>
               </CustomizerSection>
 

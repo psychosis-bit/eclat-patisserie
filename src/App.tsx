@@ -5,6 +5,7 @@ import Home from './pages/Home';
 import Cakes from './pages/Cakes';
 import Customizer from './pages/Customizer';
 import ProductDetail from './pages/ProductDetail';
+import Checkout from './pages/Checkout';
 import './index.css';
 
 function App() {
@@ -17,6 +18,7 @@ function App() {
             <Route path="/cakes" element={<Cakes />} />
             <Route path="/customizer" element={<Customizer />} />
             <Route path="/cake/:id" element={<ProductDetail />} />
+            <Route path="/checkout" element={<Checkout />} />
           </Routes>
         </Layout>
       </Router>

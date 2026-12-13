@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Link, useLocation } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { ShoppingCart, Menu, X, ChevronDown } from 'lucide-react';
 import { useCartStore } from '../../stores/cartStore';
@@ -18,6 +18,7 @@ export function Navigation() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [cartOpen, setCartOpen] = useState(false);
   const location = useLocation();
+  const navigate = useNavigate();
   const { getTotalItems } = useCartStore();
 
   useEffect(() => {
@@ -137,12 +138,12 @@ export function Navigation() {
         </nav>
       </motion.header>
 
-      <CartDrawer isOpen={cartOpen} onClose={() => setCartOpen(false)} />
+      <CartDrawer isOpen={cartOpen} onClose={() => setCartOpen(false)} navigate={navigate} />
     </>
   );
 }
 
-function CartDrawer({ isOpen, onClose }: { isOpen: boolean; onClose: () => void }) {
+function CartDrawer({ isOpen, onClose, navigate }: { isOpen: boolean; onClose: () => void; navigate: (path: string) => void }) {
   const { items, getSubtotal, removeItem, updateQuantity, clearCart } = useCartStore();
   const subtotal = getSubtotal();
   const tax = subtotal * 0.08;
@@ -281,7 +282,7 @@ function CartDrawer({ isOpen, onClose }: { isOpen: boolean; onClose: () => void 
                   size="lg"
                   onClick={() => {
                     onClose();
-                    window.location.href = '/checkout';
+                    navigate('/checkout');
                   }}
                 >
                   Proceed to Checkout

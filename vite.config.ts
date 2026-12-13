@@ -1,7 +1,236 @@
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
+import { promises as fs } from 'fs'
+import path from 'path'
+
+// Cake data for dev middleware (mirrors src/data/cakes.ts)
+const cakes = [
+  { id: 'velvet-dream', name: 'Velvet Dream', price: 85, category: 'signature' },
+  { id: 'midnight-chocolate', name: 'Midnight Chocolate', price: 110, category: 'signature' },
+  { id: 'strawberry-elegance', name: 'Strawberry Elegance', price: 95, category: 'signature' },
+  { id: 'golden-bloom', name: 'Golden Bloom', price: 145, category: 'signature' },
+  { id: 'raspberry-cloud', name: 'Raspberry Cloud', price: 105, category: 'signature' },
+  { id: 'royal-wedding', name: 'Royal Wedding', price: 450, category: 'wedding' },
+  { id: 'lemon-lavender', name: 'Lemon Lavender Dream', price: 90, category: 'signature' },
+  { id: 'pistachio-rose', name: 'Pistachio Rose', price: 120, category: 'signature' },
+  { id: 'caramel-praline', name: 'Salted Caramel Praline', price: 100, category: 'signature' },
+]
+
+const cakeSizes = [
+  { id: 'small', name: 'Intimate (6")', servings: 8, price: 0, diameter: 6, height: 4, tiers: 1 },
+  { id: 'medium', name: 'Classic (8")', servings: 16, price: 25, diameter: 8, height: 4, tiers: 1 },
+  { id: 'large', name: 'Grand (10")', servings: 24, price: 50, diameter: 10, height: 4, tiers: 1 },
+  { id: 'two-tier', name: 'Two-Tier', servings: 40, price: 120, diameter: 10, height: 8, tiers: 2 },
+  { id: 'three-tier', name: 'Three-Tier', servings: 70, price: 250, diameter: 12, height: 12, tiers: 3 },
+]
+
+function isCustomCake(cakeId: string): boolean {
+  return cakeId.startsWith('custom-')
+}
+
+// Import shared pricing functions from api/lib (Node.js compatible)
+async function getPricingModule() {
+  return import('./api/lib/pricing.ts')
+}
 
 // https://vite.dev/config/
 export default defineConfig({
-  plugins: [react()],
+  plugins: [
+    react(),
+    // Vite dev middleware for /api/orders
+    {
+      name: 'api-orders-middleware',
+      configureServer(server) {
+        server.middlewares.use('/api/orders', async (req, res) => {
+          if (req.method !== 'POST') {
+            res.statusCode = 405
+            res.setHeader('Content-Type', 'application/json')
+            res.end(JSON.stringify({ success: false, message: 'Method not allowed' }))
+            return
+          }
+
+          try {
+            // Read request body
+            const body = await new Promise<string>((resolve) => {
+              let data = ''
+              req.on('data', chunk => data += chunk)
+              req.on('end', () => resolve(data))
+            })
+
+            const parsedBody = JSON.parse(body)
+
+            // Validate using inline schema (aligned with src/lib/schemas.ts and api/orders.ts)
+            const validation = validateOrder(parsedBody, cakes, cakeSizes)
+            
+            if (!validation.success) {
+              res.statusCode = 400
+              res.setHeader('Content-Type', 'application/json')
+              res.end(JSON.stringify({
+                success: false,
+                message: 'Validation failed',
+                errors: validation.errors,
+              }))
+              return
+            }
+
+            const input = validation.data
+
+            // Recalculate totals server-side using shared pricing logic
+            const pricing = await getPricingModule()
+            const serverTotals = calculateServerTotals(input.items, cakes, cakeSizes, pricing)
+            
+            const tolerance = 0.01
+            if (
+              Math.abs(input.subtotal - serverTotals.subtotal) > tolerance ||
+              Math.abs(input.tax - serverTotals.tax) > tolerance ||
+              Math.abs(input.deliveryFee - serverTotals.deliveryFee) > tolerance ||
+              Math.abs(input.total - serverTotals.total) > tolerance
+            ) {
+              console.warn('[dev] Client/server total mismatch:', { client: input, server: serverTotals })
+              input.subtotal = serverTotals.subtotal
+              input.tax = serverTotals.tax
+              input.deliveryFee = serverTotals.deliveryFee
+              input.total = serverTotals.total
+            }
+
+            // Persist order
+            const result = await persistOrder(input)
+            
+            res.statusCode = result.success ? 201 : 500
+            res.setHeader('Content-Type', 'application/json')
+            res.end(JSON.stringify(result))
+          } catch (error) {
+            console.error('[dev] Order API error:', error)
+            res.statusCode = 500
+            res.setHeader('Content-Type', 'application/json')
+            res.end(JSON.stringify({ success: false, message: 'Internal server error' }))
+          }
+        })
+      },
+    },
+  ],
 })
+
+function calculateServerTotals(items: any[], cakes: any[], cakeSizes: any[], pricing: any) {
+  const pricedItems = items.map(item => {
+    let unitPrice = item.price
+    
+    if (isCustomCake(item.cakeId)) {
+      // For custom cakes, recalculate from customizations if available
+      if (item.customizations && item.size) {
+        const { unitPrice: calculated } = pricing.calculateCustomCakePrice({ size: item.size, customizations: item.customizations })
+        unitPrice = calculated
+      }
+      if (!item.customizations) {
+        console.warn('[dev] Custom cake missing customizations, trusting client price:', item.cakeId)
+      }
+    } else {
+      // Standard cakes: recalculate from catalog
+      const cake = cakes.find((c: any) => c.id === item.cakeId)
+      if (!cake) return { price: item.price, quantity: item.quantity }
+      
+      const size = cakeSizes.find((s: any) => s.id === item.size.id)
+      if (!size) return { price: item.price, quantity: item.quantity }
+      
+      let calculatedPrice = cake.price + size.price
+      
+      if (item.customizations) {
+        const { unitPrice: customPrice } = pricing.calculateCustomCakePrice({ size, customizations: item.customizations })
+        calculatedPrice = customPrice
+      }
+      
+      unitPrice = calculatedPrice
+    }
+    
+    return { price: unitPrice, quantity: item.quantity }
+  })
+  
+  return pricing.calculateOrderTotals(pricedItems)
+}
+
+function validateOrder(body: any, cakes: any[], cakeSizes: any[]) {
+  const errors: Record<string, string[]> = {}
+  
+  if (!body.items || !Array.isArray(body.items) || body.items.length === 0) {
+    errors.items = ['At least one item required']
+  } else {
+    for (let i = 0; i < body.items.length; i++) {
+      const item = body.items[i]
+      if (!item.cakeId || (!isCustomCake(item.cakeId) && !cakes.find((c: any) => c.id === item.cakeId))) {
+        errors[`items[${i}].cakeId`] = ['Invalid cake ID']
+      }
+      if (!item.size?.id || !cakeSizes.find((s: any) => s.id === item.size.id)) {
+        errors[`items[${i}].size`] = ['Invalid size']
+      }
+      if (!item.quantity || item.quantity < 1 || item.quantity > 10) {
+        errors[`items[${i}].quantity`] = ['Quantity must be 1-10']
+      }
+    }
+  }
+  
+  if (!body.customer) {
+    errors.customer = ['Customer info required']
+  } else {
+    const c = body.customer
+    if (!c.name || c.name.length < 2) errors['customer.name'] = ['Name must be at least 2 characters']
+    if (!c.email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(c.email)) errors['customer.email'] = ['Valid email required']
+    if (!c.phone || c.phone.length < 7) errors['customer.phone'] = ['Valid phone required']
+    if (!c.deliveryType || !['delivery', 'pickup'].includes(c.deliveryType)) errors['customer.deliveryType'] = ['Invalid delivery type']
+    if (!c.preferredDate) errors['customer.preferredDate'] = ['Preferred date required']
+    if (!c.preferredTime) errors['customer.preferredTime'] = ['Preferred time required']
+    if (c.deliveryType === 'delivery' && !c.address) errors['customer.address'] = ['Address required for delivery']
+    if (c.zipCode && (c.zipCode.length < 3 || c.zipCode.length > 12)) errors['customer.zipCode'] = ['Invalid postal code']
+  }
+  
+  if (typeof body.subtotal !== 'number' || body.subtotal < 0) errors.subtotal = ['Invalid subtotal']
+  if (typeof body.tax !== 'number' || body.tax < 0) errors.tax = ['Invalid tax']
+  if (typeof body.deliveryFee !== 'number' || body.deliveryFee < 0) errors.deliveryFee = ['Invalid delivery fee']
+  if (typeof body.total !== 'number' || body.total < 0) errors.total = ['Invalid total']
+  
+  if (Object.keys(errors).length > 0) {
+    return { success: false, errors }
+  }
+  
+  return { success: true, data: body }
+}
+
+async function persistOrder(input: any) {
+  const DATA_DIR = path.resolve(process.cwd(), 'data')
+  const ORDERS_FILE = path.join(DATA_DIR, 'orders.json')
+  
+  try {
+    await fs.access(DATA_DIR)
+  } catch {
+    await fs.mkdir(DATA_DIR, { recursive: true })
+  }
+  
+  let orders: any[] = []
+  try {
+    const content = await fs.readFile(ORDERS_FILE, 'utf-8')
+    orders = JSON.parse(content)
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+  }
+  
+  const orderId = `ord_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`
+  const orderRef = generateOrderRef()
+  
+  const newOrder = {
+    ...input,
+    orderId,
+    orderRef,
+    status: 'pending',
+    createdAt: new Date().toISOString(),
+  }
+  
+  orders.push(newOrder)
+  await fs.writeFile(ORDERS_FILE, JSON.stringify(orders, null, 2), 'utf-8')
+  
+  return { success: true, orderId, orderRef, message: 'Order created successfully' }
+}
+
+function generateOrderRef(): string {
+  const timestamp = Date.now().toString(36).toUpperCase()
+  const random = Math.random().toString(36).substring(2, 8).toUpperCase()
+  return `EC-${timestamp}-${random}`
+}

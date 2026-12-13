@@ -1,9 +1,10 @@
 'use client';
 
-import { useRef, useMemo } from 'react';
+import { useRef, useMemo, Suspense } from 'react';
 import { Canvas, useFrame } from '@react-three/fiber';
-import { OrbitControls, Stage, Environment } from '@react-three/drei';
+import { OrbitControls, Stage, Lightformer } from '@react-three/drei';
 import * as THREE from 'three';
+import { ErrorBoundary } from '../ui/ErrorBoundary';
 
 interface CustomCake3DProps {
   tiers: number;
@@ -313,6 +314,29 @@ function CustomCakeModel({
   );
 }
 
+function Lighting() {
+  return (
+    <>
+      <ambientLight intensity={0.6} color="#fff8f0" />
+      <directionalLight position={[5, 10, 7]} intensity={1.2} color="#fffef5" castShadow>
+        <orthographicCamera attach="shadow-camera" args={[-8, 8, 8, -8, 0.1, 30]} />
+      </directionalLight>
+      <directionalLight position={[-5, 8, -7]} intensity={0.5} color="#ffe8e8" />
+      <spotLight position={[0, 12, 0]} angle={0.4} penumbra={0.5} intensity={0.8} color="#fff8f0" castShadow>
+        <orthographicCamera attach="shadow-camera" args={[-5, 5, 5, -5, 0.1, 20]} />
+      </spotLight>
+      <Lightformer 
+        form="rect" 
+        intensity={2} 
+        color="#fff8f0" 
+        position={[0, 6, 4]} 
+        target={[0, 2, 0]} 
+        scale={4}
+      />
+    </>
+  );
+}
+
 export default function CustomCake3D({ 
   tiers, 
   flavor, 
@@ -333,42 +357,40 @@ export default function CustomCake3D({
 
   return (
     <div className="w-full h-full min-h-[500px]">
-      <Canvas
-        camera={{ position: [0, cameraHeight, cameraDistance], fov: 35 }}
-        gl={{ antialias: true, alpha: true, preserveDrawingBuffer: true }}
-        style={{ touchAction: 'none' }}
-      >
-        <color attach="background" args={["#000000"]} />
-        
-        <Stage
-          environment="studio"
-          preset="rembrandt"
-          intensity={1.5}
+      <ErrorBoundary>
+        <Canvas
+          camera={{ position: [0, cameraHeight, cameraDistance], fov: 35 }}
+          gl={{ antialias: true, alpha: true, preserveDrawingBuffer: true }}
+          style={{ touchAction: 'none' }}
         >
-          <CustomCakeModel 
-            tiers={tiers} 
-            flavor={flavor} 
-            frostingColor={frostingColor} 
-            size={size}
+          <color attach="background" args={["#000000"]} />
+          <Suspense fallback={null}>
+            <Lighting />
+          </Suspense>
+          <Stage
+            preset="rembrandt"
+            intensity={1.5}
+          >
+            <CustomCakeModel 
+              tiers={tiers} 
+              flavor={flavor} 
+              frostingColor={frostingColor} 
+              size={size}
+            />
+          </Stage>
+
+          <OrbitControls
+            enablePan={false}
+            enableZoom={true}
+            minZoom={0.8}
+            maxZoom={2.5}
+            autoRotate={true}
+            autoRotateSpeed={0.2}
+            minPolarAngle={Math.PI / 4}
+            maxPolarAngle={Math.PI / 2}
           />
-        </Stage>
-
-        <Environment
-          background={false}
-          preset="studio"
-        />
-
-        <OrbitControls
-          enablePan={false}
-          enableZoom={true}
-          minZoom={0.8}
-          maxZoom={2.5}
-          autoRotate={true}
-          autoRotateSpeed={0.2}
-          minPolarAngle={Math.PI / 4}
-          maxPolarAngle={Math.PI / 2}
-        />
-      </Canvas>
+        </Canvas>
+      </ErrorBoundary>
     </div>
   );
 }

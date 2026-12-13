@@ -34,6 +34,7 @@ export const useCartStore = create<CartState>()(
         const basePrice = cake.price + size.price;
         const customizationPrice = customizations ? calculateCustomizationPrice(customizations) : 0;
         const totalPrice = basePrice + customizationPrice;
+        const isCustom = cake.id.startsWith('custom-');
 
         if (existingItemIndex >= 0) {
           const updatedItems = [...get().items];
@@ -49,6 +50,7 @@ export const useCartStore = create<CartState>()(
             size,
             image: cake.images[0],
             customizations,
+            isCustom,
           };
           set({ items: [...get().items, newItem] });
         }

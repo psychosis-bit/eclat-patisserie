@@ -38,6 +38,7 @@ export async function clickElement(locator: Locator, options: { timeout?: number
 
 /**
  * Fill form field with validation
+ */
 export async function fillField(
   locator: Locator,
   value: string,

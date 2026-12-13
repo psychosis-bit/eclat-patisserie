@@ -46,6 +46,7 @@ export interface CartItem {
   size: CakeSize;
   image: string;
   customizations?: CustomizationOptions;
+  isCustom?: boolean;
 }
 
 export interface CustomizationOptions {
@@ -54,7 +55,7 @@ export interface CustomizationOptions {
   flavor: string;
   frostingColor: string;
   decorationStyle: string;
-  personalizedText: string;
+  personalizedText?: string;
   toppings: string[];
 }
 
