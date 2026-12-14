@@ -38,7 +38,7 @@ export default function Checkout() {
   const { items, getSubtotal, clearCart } = useCartStore();
   const { toast } = useToast();
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [orderConfirmed, setOrderConfirmed] = useState<{ orderRef: string; orderId: string } | null>(null);
+  const [orderConfirmed, setOrderConfirmed] = useState<{ orderRef: string; orderId: string; email: string } | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
 
   const subtotal = getSubtotal();
@@ -102,6 +102,7 @@ export default function Checkout() {
         setOrderConfirmed({
           orderRef: result.orderRef!,
           orderId: result.orderId!,
+          email: data.email,
         });
         clearCart();
         toast('Order placed successfully!', 'success');
@@ -512,6 +513,14 @@ export default function Checkout() {
                     </Button>
                     <Button variant="secondary" size="lg" fullWidth onClick={() => navigate('/cakes')}>
                       Browse More Cakes
+                    </Button>
+                    <Button 
+                      variant="gold" 
+                      size="lg" 
+                      fullWidth 
+                      onClick={() => navigate(`/track?ref=${encodeURIComponent(orderConfirmed.orderRef)}&email=${encodeURIComponent(orderConfirmed.email)}`)}
+                    >
+                      Track Your Order
                     </Button>
                   </div>
                 </div>

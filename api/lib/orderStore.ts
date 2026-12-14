@@ -99,6 +99,7 @@ interface OrderAdapter {
   getOrderById(orderId: string): Promise<StoredOrder | null>;
   listOrders(): Promise<StoredOrder[]>;
   updateOrderStatus(idOrRef: string, status: OrderStatus): Promise<StoredOrder | null>;
+  getOrderByRefAndEmail(orderRef: string, email: string): Promise<StoredOrder | null>;
 }
 
 // JSON File Adapter (Development / Fallback)
@@ -157,6 +158,16 @@ class JsonFileAdapter implements OrderAdapter {
     orders[index].status = status;
     await this.writeOrders(orders);
     return orders[index];
+  }
+
+  async getOrderByRefAndEmail(orderRef: string, email: string): Promise<StoredOrder | null> {
+    const orders = await this.readOrders();
+    const normalizedRef = orderRef.trim().toUpperCase();
+    const normalizedEmail = email.trim().toLowerCase();
+    return orders.find(o => 
+      o.orderRef.toUpperCase() === normalizedRef && 
+      o.customer.email.toLowerCase() === normalizedEmail
+    ) || null;
   }
 }
 
@@ -239,6 +250,19 @@ class NeonAdapter implements OrderAdapter {
     const result = await sql`
       UPDATE orders SET status = ${status} WHERE order_id = ${idOrRef} OR order_ref = ${idOrRef}
       RETURNING *
+    `;
+    return result[0] ? this.mapRow(result[0]) : null;
+  }
+
+  async getOrderByRefAndEmail(orderRef: string, email: string): Promise<StoredOrder | null> {
+    const sql = await this.getClient();
+    const normalizedRef = orderRef.trim().toUpperCase();
+    const normalizedEmail = email.trim().toLowerCase();
+    const result = await sql`
+      SELECT * FROM orders 
+      WHERE UPPER(order_ref) = ${normalizedRef} 
+      AND LOWER(customer->>'email') = ${normalizedEmail}
+      LIMIT 1
     `;
     return result[0] ? this.mapRow(result[0]) : null;
   }
@@ -336,6 +360,20 @@ class SupabaseAdapter implements OrderAdapter {
       .update({ status })
       .or(`order_id.eq.${idOrRef},order_ref.eq.${idOrRef}`)
       .select()
+      .single();
+    if (error || !data) return null;
+    return this.mapRow(data);
+  }
+
+  async getOrderByRefAndEmail(orderRef: string, email: string): Promise<StoredOrder | null> {
+    const client = await this.getClient();
+    const normalizedRef = orderRef.trim().toUpperCase();
+    const normalizedEmail = email.trim().toLowerCase();
+    const { data, error } = await client
+      .from('orders')
+      .select('*')
+      .eq('order_ref', normalizedRef)
+      .ilike('customer->>email', normalizedEmail)
       .single();
     if (error || !data) return null;
     return this.mapRow(data);
@@ -610,6 +648,11 @@ export async function listOrders(): Promise<StoredOrder[]> {
 export async function updateOrderStatus(idOrRef: string, status: OrderStatus): Promise<StoredOrder | null> {
   const orderAdapter = getAdapter();
   return orderAdapter.updateOrderStatus(idOrRef, status);
+}
+
+export async function getOrderByRefAndEmail(orderRef: string, email: string): Promise<StoredOrder | null> {
+  const orderAdapter = getAdapter();
+  return orderAdapter.getOrderByRefAndEmail(orderRef, email);
 }
 
 function generateOrderRef(): string {

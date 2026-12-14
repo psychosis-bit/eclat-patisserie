@@ -1,14 +1,14 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { listOrders, updateOrderStatus } from '../lib/orderStore.js';
 
-const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || (process.env.NODE_ENV !== 'production' ? 'eclat-admin-2026' : '');
+const ADMIN_PASSWORD = (process.env.ADMIN_PASSWORD || (process.env.NODE_ENV !== 'production' ? 'eclat-admin-2026' : '')).trim();
 
 function checkAuth(req: VercelRequest): boolean {
   const authHeader = req.headers.authorization;
   if (!authHeader || !authHeader.startsWith('Bearer ')) {
     return false;
   }
-  const token = authHeader.slice(7);
+  const token = authHeader.slice(7).trim();
   return token === ADMIN_PASSWORD;
 }
 

@@ -9,6 +9,7 @@ const navigationLinks = [
   { label: 'Home', href: '/' },
   { label: 'Our Cakes', href: '/cakes' },
   { label: 'Custom Orders', href: '/customizer' },
+  { label: 'Track Order', href: '/track' },
   { label: 'Our Story', href: '/#story' },
   { label: 'Contact', href: '/#contact' },
 ];

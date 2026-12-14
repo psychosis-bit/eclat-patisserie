@@ -34,7 +34,7 @@ async function getPricingModule() {
 }
 
 // Admin password for local dev (falls back to this if ADMIN_PASSWORD not set)
-const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'eclat-admin-2026';
+const ADMIN_PASSWORD = (process.env.ADMIN_PASSWORD || 'eclat-admin-2026').trim();
 
 // https://vite.dev/config/
 export default defineConfig({
@@ -124,7 +124,7 @@ export default defineConfig({
             res.end(JSON.stringify({ success: false, message: 'Unauthorized' }))
             return
           }
-          const token = authHeader.slice(7)
+          const token = authHeader.slice(7).trim()
           if (token !== ADMIN_PASSWORD) {
             res.statusCode = 401
             res.setHeader('Content-Type', 'application/json')
@@ -190,6 +190,106 @@ export default defineConfig({
             res.statusCode = 500
             res.setHeader('Content-Type', 'application/json')
             res.end(JSON.stringify({ success: false, message: 'Internal server error' }))
+          }
+        })
+      },
+    },
+    // Vite dev middleware for /api/orders/track
+    {
+      name: 'api-orders-track-middleware',
+      configureServer(server) {
+        server.middlewares.use('/api/orders/track', async (req, res) => {
+          try {
+            // Support both GET (query params) and POST (body)
+            let orderRef: string | undefined;
+            let email: string | undefined;
+
+            if (req.method === 'GET') {
+              const url = new URL(req.url || '', `http://${req.headers.host}`);
+              orderRef = url.searchParams.get('ref') || url.searchParams.get('orderRef') || undefined;
+              email = url.searchParams.get('email') || undefined;
+            } else if (req.method === 'POST') {
+              const body = await new Promise<string>((resolve) => {
+                let data = ''
+                req.on('data', chunk => data += chunk)
+                req.on('end', () => resolve(data))
+              })
+              const parsedBody = JSON.parse(body)
+              orderRef = parsedBody.orderRef || parsedBody.ref
+              email = parsedBody.email
+            } else {
+              res.statusCode = 405
+              res.setHeader('Content-Type', 'application/json')
+              res.end(JSON.stringify({ success: false, message: 'Method not allowed. Use GET or POST.' }))
+              return
+            }
+
+            // Validate inputs
+            if (!orderRef || !email) {
+              res.statusCode = 400
+              res.setHeader('Content-Type', 'application/json')
+              res.end(JSON.stringify({ success: false, message: 'Missing required parameters: orderRef (or ref) and email are required.' }))
+              return
+            }
+
+            const normalizedRef = orderRef.trim().toUpperCase()
+            const normalizedEmail = email.trim().toLowerCase()
+
+            if (!normalizedRef.startsWith('EC-')) {
+              res.statusCode = 400
+              res.setHeader('Content-Type', 'application/json')
+              res.end(JSON.stringify({ success: false, message: 'Invalid order reference format. Expected format: EC-XXXXXX-XXXXXX' }))
+              return
+            }
+
+            // Import orderStore and lookup
+            const { getOrderByRefAndEmail } = await import('./api/lib/orderStore.ts')
+            const order = await getOrderByRefAndEmail(normalizedRef, normalizedEmail)
+
+            if (!order) {
+              res.statusCode = 404
+              res.setHeader('Content-Type', 'application/json')
+              res.end(JSON.stringify({ success: false, message: 'No order found matching that reference and email. Please check your details and try again.' }))
+              return
+            }
+
+            // Sanitize order for public tracking
+            const sanitizedOrder = {
+              orderRef: order.orderRef,
+              status: order.status,
+              createdAt: order.createdAt,
+              deliveryType: order.customer.deliveryType,
+              preferredDate: order.customer.preferredDate,
+              preferredTime: order.customer.preferredTime,
+              deliveryCity: order.customer.deliveryType === 'delivery' ? order.customer.city : undefined,
+              deliveryZipCode: order.customer.deliveryType === 'delivery' ? order.customer.zipCode : undefined,
+              items: order.items.map((item: any) => ({
+                name: item.name,
+                size: item.size?.name || 'Custom',
+                quantity: item.quantity,
+                price: item.price,
+                customizations: item.customizations ? {
+                  flavor: item.customizations.flavor,
+                  frostingColor: item.customizations.frostingColor,
+                  decorationStyle: item.customizations.decorationStyle,
+                  personalizedText: item.customizations.personalizedText,
+                  toppings: item.customizations.toppings,
+                } : undefined,
+              })),
+              subtotal: order.subtotal,
+              tax: order.tax,
+              deliveryFee: order.deliveryFee,
+              total: order.total,
+            }
+
+            res.statusCode = 200
+            res.setHeader('Content-Type', 'application/json')
+            res.end(JSON.stringify({ success: true, order: sanitizedOrder }))
+          } catch (error) {
+            console.error('[dev] Order tracking API error:', error)
+            res.statusCode = 500
+            res.setHeader('Content-Type', 'application/json')
+            res.end(JSON.stringify({ success: false, message: 'Internal server error. Please try again later.' }))
           }
         })
       },
