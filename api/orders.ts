@@ -99,11 +99,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       return res.status(500).json(result);
     }
   } catch (error) {
-    console.error('Order API error:', error);
+    const err = error as Error;
+    console.error('Order API error:', err);
+    console.error('Stack trace:', err.stack);
     return res.status(500).json({
       success: false,
       message: 'Internal server error',
-    } as OrderResponse);
+      details: err.message,
+    } as OrderResponse & { details?: string });
   }
 }
 

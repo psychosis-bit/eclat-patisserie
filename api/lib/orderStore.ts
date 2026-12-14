@@ -82,7 +82,24 @@ interface StoredOrder extends CreateOrderInput {
 
 const IS_VERCEL = process.env.VERCEL === '1';
 const IS_PRODUCTION = process.env.NODE_ENV === 'production';
-const USE_TMP_STORAGE = (IS_VERCEL || IS_PRODUCTION) && !process.env.DATABASE_URL && !process.env.SUPABASE_URL;
+
+// Support Vercel's custom connection prefixes (e.g., STORAGE_DATABASE_URL, STORAGE_POSTGRES_URL)
+function getDatabaseUrl(): string | undefined {
+  return (
+    process.env.DATABASE_URL ||
+    process.env.POSTGRES_URL ||
+    process.env.STORAGE_DATABASE_URL ||
+    process.env.STORAGE_POSTGRES_URL ||
+    Object.entries(process.env).find(([k, v]) => 
+      (k.endsWith('_DATABASE_URL') || k.endsWith('_POSTGRES_URL')) && 
+      !k.includes('NON_POOLING') && 
+      Boolean(v)
+    )?.[1]
+  );
+}
+
+const DATABASE_URL = getDatabaseUrl();
+const USE_TMP_STORAGE = (IS_VERCEL || IS_PRODUCTION) && !DATABASE_URL && !process.env.SUPABASE_URL;
 
 const DATA_DIR = USE_TMP_STORAGE
   ? '/tmp'
@@ -191,48 +208,84 @@ class JsonFileAdapter implements OrderAdapter {
 // Neon/PostgreSQL Adapter (Production)
 class NeonAdapter implements OrderAdapter {
   private sql: any;
+  private initialized = false;
 
   constructor() {
     // Lazy-load to avoid build-time dependency issues
   }
 
-  private async getClient() {
-    if (!this.sql) {
-      const { neon } = await import('@neondatabase/serverless');
-      this.sql = neon(process.env.DATABASE_URL!);
-      // Ensure table exists with status column
+  private async ensureInitialized() {
+    if (this.initialized) return;
+    
+    const { neon } = await import('@neondatabase/serverless');
+    // Use the resolved DATABASE_URL (supports Vercel custom prefixes)
+    const databaseUrl = DATABASE_URL!;
+    this.sql = neon(databaseUrl);
+    this.initialized = true;
+    
+    // Idempotent table creation with full schema
+    await this.ensureOrdersTable();
+  }
+
+  private async ensureOrdersTable() {
+    await this.sql`
+      CREATE TABLE IF NOT EXISTS orders (
+        order_id TEXT PRIMARY KEY,
+        order_ref TEXT UNIQUE NOT NULL,
+        status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'confirmed', 'baking', 'out_for_delivery', 'completed', 'cancelled')),
+        payment_status TEXT NOT NULL DEFAULT 'unpaid' CHECK (payment_status IN ('unpaid', 'paid', 'refunded')),
+        stripe_session_id TEXT,
+        delivery_method TEXT NOT NULL DEFAULT 'delivery',
+        preferred_date TEXT,
+        preferred_time TEXT,
+        special_instructions TEXT,
+        customer JSONB NOT NULL,
+        items JSONB NOT NULL,
+        subtotal NUMERIC(10,2) NOT NULL,
+        tax NUMERIC(10,2) NOT NULL,
+        delivery_fee NUMERIC(10,2) NOT NULL,
+        total NUMERIC(10,2) NOT NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )
+    `;
+    
+    // Add any missing columns idempotently
+    await this.sql`
+      ALTER TABLE orders 
+      ADD COLUMN IF NOT EXISTS payment_status TEXT NOT NULL DEFAULT 'unpaid' CHECK (payment_status IN ('unpaid', 'paid', 'refunded')),
+      ADD COLUMN IF NOT EXISTS stripe_session_id TEXT,
+      ADD COLUMN IF NOT EXISTS delivery_method TEXT NOT NULL DEFAULT 'delivery',
+      ADD COLUMN IF NOT EXISTS preferred_date TEXT,
+      ADD COLUMN IF NOT EXISTS preferred_time TEXT,
+      ADD COLUMN IF NOT EXISTS special_instructions TEXT,
+      ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    `;
+    
+    // Add status check constraint if not exists (for existing tables)
+    try {
       await this.sql`
-        CREATE TABLE IF NOT EXISTS orders (
-          order_id TEXT PRIMARY KEY,
-          order_ref TEXT UNIQUE NOT NULL,
-          status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'confirmed', 'baking', 'out_for_delivery', 'completed', 'cancelled')),
-          customer JSONB NOT NULL,
-          items JSONB NOT NULL,
-          subtotal NUMERIC(10,2) NOT NULL,
-          tax NUMERIC(10,2) NOT NULL,
-          delivery_fee NUMERIC(10,2) NOT NULL,
-          total NUMERIC(10,2) NOT NULL,
-          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-        )
+        ALTER TABLE orders DROP CONSTRAINT IF EXISTS orders_status_check;
+        ALTER TABLE orders ADD CONSTRAINT orders_status_check CHECK (status IN ('pending', 'confirmed', 'baking', 'out_for_delivery', 'completed', 'cancelled'));
       `;
-      // Add status check constraint if not exists (for existing tables)
-      try {
-        await this.sql`
-          ALTER TABLE orders DROP CONSTRAINT IF EXISTS orders_status_check;
-          ALTER TABLE orders ADD CONSTRAINT orders_status_check CHECK (status IN ('pending', 'confirmed', 'baking', 'out_for_delivery', 'completed', 'cancelled'));
-        `;
-      } catch {
-        // Ignore if constraint already exists
-      }
-      // Add payment columns if not exists
-      try {
-        await this.sql`
-          ALTER TABLE orders ADD COLUMN IF NOT EXISTS payment_status TEXT DEFAULT 'unpaid' CHECK (payment_status IN ('unpaid', 'paid', 'refunded'));
-          ALTER TABLE orders ADD COLUMN IF NOT EXISTS stripe_session_id TEXT;
-        `;
-      } catch {
-        // Ignore if columns already exist
-      }
+    } catch {
+      // Ignore if constraint already exists
+    }
+    
+    // Add payment_status check constraint if not exists
+    try {
+      await this.sql`
+        ALTER TABLE orders DROP CONSTRAINT IF EXISTS orders_payment_status_check;
+        ALTER TABLE orders ADD CONSTRAINT orders_payment_status_check CHECK (payment_status IN ('unpaid', 'paid', 'refunded'));
+      `;
+    } catch {
+      // Ignore if constraint already exists
+    }
+  }
+
+  private async getClient() {
+    if (!this.initialized) {
+      await this.ensureInitialized();
     }
     return this.sql;
   }
@@ -240,18 +293,23 @@ class NeonAdapter implements OrderAdapter {
   async saveOrder(order: StoredOrder): Promise<void> {
     const sql = await this.getClient();
     await sql`
-      INSERT INTO orders (order_id, order_ref, status, payment_status, stripe_session_id, customer, items, subtotal, tax, delivery_fee, total, created_at)
-      VALUES (${order.orderId}, ${order.orderRef}, ${order.status}, ${order.paymentStatus}, ${order.stripeSessionId}, ${JSON.stringify(order.customer)}, ${JSON.stringify(order.items)}, ${order.subtotal}, ${order.tax}, ${order.deliveryFee}, ${order.total}, ${order.createdAt})
+      INSERT INTO orders (order_id, order_ref, status, payment_status, stripe_session_id, delivery_method, preferred_date, preferred_time, special_instructions, customer, items, subtotal, tax, delivery_fee, total, created_at, updated_at)
+      VALUES (${order.orderId}, ${order.orderRef}, ${order.status}, ${order.paymentStatus}, ${order.stripeSessionId}, ${order.customer.deliveryType || 'delivery'}, ${order.customer.preferredDate || null}, ${order.customer.preferredTime || null}, ${order.customer.instructions || null}, ${JSON.stringify(order.customer)}, ${JSON.stringify(order.items)}, ${order.subtotal}, ${order.tax}, ${order.deliveryFee}, ${order.total}, ${order.createdAt}, NOW())
       ON CONFLICT (order_id) DO UPDATE SET
         status = EXCLUDED.status,
         payment_status = EXCLUDED.payment_status,
         stripe_session_id = EXCLUDED.stripe_session_id,
+        delivery_method = EXCLUDED.delivery_method,
+        preferred_date = EXCLUDED.preferred_date,
+        preferred_time = EXCLUDED.preferred_time,
+        special_instructions = EXCLUDED.special_instructions,
         customer = EXCLUDED.customer,
         items = EXCLUDED.items,
         subtotal = EXCLUDED.subtotal,
         tax = EXCLUDED.tax,
         delivery_fee = EXCLUDED.delivery_fee,
-        total = EXCLUDED.total
+        total = EXCLUDED.total,
+        updated_at = NOW()
     `;
   }
 
@@ -324,6 +382,7 @@ class NeonAdapter implements OrderAdapter {
       deliveryFee: Number(row.delivery_fee),
       total: Number(row.total),
       createdAt: row.created_at,
+      updatedAt: row.updated_at,
     } as StoredOrder;
   }
 }
@@ -456,6 +515,7 @@ class SupabaseAdapter implements OrderAdapter {
       deliveryFee: Number(row.delivery_fee),
       total: Number(row.total),
       createdAt: row.created_at,
+      updatedAt: row.updated_at,
     } as StoredOrder;
   }
 }
