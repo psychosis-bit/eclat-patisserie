@@ -41,6 +41,59 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const result = await createOrder(input);
     
     if (result.success) {
+      // Get the created order to include in response
+      const { getOrderById } = await import('./lib/orderStore.js');
+      const order = await getOrderById(result.orderId!);
+      
+      // Check if Stripe is configured
+      const stripeSecretKey = process.env.STRIPE_SECRET_KEY;
+      const origin = req.headers.origin || `https://${req.headers.host}`;
+      
+      if (stripeSecretKey && order) {
+        // Create Stripe Checkout Session
+        const Stripe = (await import('stripe')).default;
+        const stripe = new Stripe(stripeSecretKey, { apiVersion: '2024-04-10' });
+        
+        const lineItems = order.items.map(item => ({
+          price_data: {
+            currency: 'usd',
+            product_data: {
+              name: item.name,
+              description: `${item.size?.name || 'Custom'} - ${item.quantity}×`,
+            },
+            unit_amount: Math.round(item.price * 100), // Stripe expects cents
+          },
+          quantity: item.quantity,
+        }));
+        
+        // Add tax as a separate line item if needed (or use Stripe's tax calculation)
+        // For simplicity, we include tax in the total
+        const session = await stripe.checkout.sessions.create({
+          mode: 'payment',
+          payment_method_types: ['card'],
+          line_items: lineItems,
+          client_reference_id: order.orderId,
+          metadata: {
+            orderId: order.orderId,
+            orderRef: order.orderRef,
+          },
+          customer_email: order.customer.email,
+          success_url: `${origin}/checkout?success=1&ref=${order.orderRef}&email=${encodeURIComponent(order.customer.email)}&session_id={CHECKOUT_SESSION_ID}`,
+          cancel_url: `${origin}/checkout?canceled=1&ref=${order.orderRef}`,
+        });
+        
+        // Save stripe session ID on the order
+        await updateOrderStripeSession(order.orderId, session.id);
+        
+        return res.status(201).json({
+          success: true,
+          orderId: order.orderId,
+          orderRef: order.orderRef,
+          checkoutUrl: session.url,
+        } as OrderResponse & { checkoutUrl: string });
+      }
+      
+      // No Stripe configured - return order without checkout URL
       return res.status(201).json(result);
     } else {
       return res.status(500).json(result);
@@ -51,6 +104,19 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       success: false,
       message: 'Internal server error',
     } as OrderResponse);
+  }
+}
+
+// Helper to update stripe session ID on order
+async function updateOrderStripeSession(orderId: string, sessionId: string) {
+  const { createOrder } = await import('./lib/orderStore.js');
+  // We need a more direct way - use the adapter directly
+  const { getAdapter } = await import('./lib/orderStore.js');
+  const adapter = getAdapter();
+  const order = await adapter.getOrderById(orderId);
+  if (order) {
+    order.stripeSessionId = sessionId;
+    await adapter.saveOrder(order);
   }
 }
 

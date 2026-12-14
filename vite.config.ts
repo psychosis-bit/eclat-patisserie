@@ -99,9 +99,75 @@ export default defineConfig({
             // Persist order
             const result = await persistOrder(input)
             
-            res.statusCode = result.success ? 201 : 500
+            if (!result.success || !result.order) {
+              res.statusCode = 500
+              res.setHeader('Content-Type', 'application/json')
+              res.end(JSON.stringify({ success: false, message: result.message || 'Failed to create order' }))
+              return
+            }
+            
+            const order = result.order
+            const stripeSecretKey = process.env.STRIPE_SECRET_KEY
+            const origin = req.headers.origin || `http://${req.headers.host}`
+            
+            if (stripeSecretKey && order) {
+              // Create Stripe Checkout Session
+              try {
+                const Stripe = (await import('stripe')).default
+                const stripe = new Stripe(stripeSecretKey)
+                
+                const lineItems = order.items.map((item: any) => ({
+                  price_data: {
+                    currency: 'usd',
+                    product_data: {
+                      name: item.name,
+                      description: `${item.size?.name || 'Custom'} - ${item.quantity}×`,
+                    },
+                    unit_amount: Math.round(item.price * 100), // Stripe expects cents
+                  },
+                  quantity: item.quantity,
+                }));
+                
+                const session = await stripe.checkout.sessions.create({
+                  mode: 'payment',
+                  line_items: lineItems,
+                  client_reference_id: order.orderId,
+                  metadata: {
+                    orderId: order.orderId,
+                    orderRef: order.orderRef,
+                  },
+                  customer_email: order.customer.email,
+                  success_url: `${origin}/checkout?success=1&ref=${order.orderRef}&email=${encodeURIComponent(order.customer.email)}&session_id={CHECKOUT_SESSION_ID}`,
+                  cancel_url: `${origin}/checkout?canceled=1&ref=${order.orderRef}`,
+                })
+                
+                // Save stripe session ID on the order (update the file)
+                const ORDERS_FILE = path.join(path.resolve(process.cwd(), 'data'), 'orders.json')
+                const content = await fs.readFile(ORDERS_FILE, 'utf-8')
+                const orders = JSON.parse(content)
+                const orderIndex = orders.findIndex((o: any) => o.orderId === order.orderId)
+                if (orderIndex !== -1) {
+                  orders[orderIndex].stripeSessionId = session.id
+                  await fs.writeFile(ORDERS_FILE, JSON.stringify(orders, null, 2), 'utf-8')
+                }
+                
+                res.writeHead(201, { 'Content-Type': 'application/json' })
+                return res.end(JSON.stringify({
+                  success: true,
+                  orderId: order.orderId,
+                  orderRef: order.orderRef,
+                  checkoutUrl: session.url,
+                }))
+              } catch (stripeError) {
+                console.error('[dev] Stripe session creation failed:', stripeError)
+                // Fall through to return order without checkout URL
+              }
+            }
+            
+            // No Stripe configured or Stripe failed - return order without checkout URL
+            res.statusCode = 201
             res.setHeader('Content-Type', 'application/json')
-            res.end(JSON.stringify(result))
+            res.end(JSON.stringify({ success: true, orderId: order.orderId, orderRef: order.orderRef }))
           } catch (error) {
             console.error('[dev] Order API error:', error)
             res.statusCode = 500
@@ -294,6 +360,58 @@ export default defineConfig({
         })
       },
     },
+    // Vite dev middleware for /api/webhooks/stripe
+    {
+      name: 'api-webhooks-stripe-middleware',
+      configureServer(server) {
+        server.middlewares.use('/api/webhooks/stripe', async (req, res) => {
+          if (req.method !== 'POST') {
+            res.statusCode = 405
+            res.setHeader('Content-Type', 'application/json')
+            res.end(JSON.stringify({ error: 'Method not allowed' }))
+            return
+          }
+
+          // For dev, we'll just log and return success without full Stripe verification
+          // In production, this would use Stripe's constructEvent with the webhook secret
+          console.log('[dev] Stripe webhook received (dev mode - no signature verification)')
+          
+          try {
+            const body = await new Promise<string>((resolve) => {
+              let data = ''
+              req.on('data', chunk => data += chunk)
+              req.on('end', () => resolve(data))
+            })
+            
+            const event = JSON.parse(body)
+            
+            // Handle checkout.session.completed in dev mode
+            if (event.type === 'checkout.session.completed') {
+              const session = event.data.object
+              const orderId = session.metadata?.orderId
+              const stripeSessionId = session.id
+              
+              if (orderId) {
+                const { markOrderPaid } = await import('./api/lib/orderStore.ts')
+                const order = await markOrderPaid(orderId, stripeSessionId)
+                if (order) {
+                  console.log('[dev] Order marked as paid via webhook:', order.orderRef)
+                }
+              }
+            }
+            
+            res.statusCode = 200
+            res.setHeader('Content-Type', 'application/json')
+            res.end(JSON.stringify({ received: true }))
+          } catch (error) {
+            console.error('[dev] Stripe webhook error:', error)
+            res.statusCode = 500
+            res.setHeader('Content-Type', 'application/json')
+            res.end(JSON.stringify({ error: 'Internal server error' }))
+          }
+        })
+      },
+    },
   ],
 })
 
@@ -406,13 +524,14 @@ async function persistOrder(input: any) {
     orderId,
     orderRef,
     status: 'pending',
+    paymentStatus: 'unpaid',
     createdAt: new Date().toISOString(),
   }
   
   orders.push(newOrder)
   await fs.writeFile(ORDERS_FILE, JSON.stringify(orders, null, 2), 'utf-8')
   
-  return { success: true, orderId, orderRef, message: 'Order created successfully' }
+  return { success: true, orderId, orderRef, message: 'Order created successfully', order: newOrder }
 }
 
 function generateOrderRef(): string {

@@ -1,0 +1,20 @@
+{
+  "name": "ÉCLAT PATISSERIE",
+  "short_name": "ÉCLAT",
+  "description": "Haute Couture Cakes & Bespoke Pastries. Handcrafted luxury cakes for life's most precious moments.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#FAF7F2",
+  "theme_color": "#FAF7F2",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ],
+  "categories": ["shopping", "lifestyle", "food"],
+  "lang": "en-US"
+}

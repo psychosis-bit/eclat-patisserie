@@ -4,7 +4,7 @@ import {
   Eye, EyeOff, Search, RefreshCw, LogOut, 
   ChevronDown, Calendar, Clock, MapPin, Phone, Mail,
   Package, CheckCircle, AlertCircle, XCircle, Loader2,
-  DollarSign, Users, ShoppingBag
+  DollarSign, Users, ShoppingBag, ArrowLeft
 } from 'lucide-react';
 import { useToast } from '../components/ui/Toast';
 import { Button } from '../components/ui/Button';
@@ -54,10 +54,13 @@ interface CartItem {
   isCustom?: boolean;
 }
 
+type PaymentStatus = 'unpaid' | 'paid' | 'refunded';
+
 interface Order {
   orderId: string;
   orderRef: string;
   status: OrderStatus;
+  paymentStatus: PaymentStatus;
   customer: CustomerInfo;
   items: CartItem[];
   subtotal: number;
@@ -83,6 +86,18 @@ const STATUS_COLORS: Record<OrderStatus, string> = {
   out_for_delivery: 'bg-purple-100 text-purple-700 border-purple-200',
   completed: 'bg-green-100 text-green-700 border-green-200',
   cancelled: 'bg-red-100 text-red-700 border-red-200',
+};
+
+const PAYMENT_STATUS_COLORS: Record<PaymentStatus, string> = {
+  unpaid: 'bg-amber-100 text-amber-700 border-amber-200',
+  paid: 'bg-green-100 text-green-700 border-green-200',
+  refunded: 'bg-blue-100 text-blue-700 border-blue-200',
+};
+
+const PAYMENT_STATUS_LABELS: Record<PaymentStatus, string> = {
+  unpaid: 'Unpaid',
+  paid: 'Paid',
+  refunded: 'Refunded',
 };
 
 const STATUS_ICONS: Record<OrderStatus, React.ReactNode> = {
@@ -520,9 +535,22 @@ function OrderCard({ order, isExpanded, onToggleExpand, onStatusChange }: {
               <p className="font-serif text-lg font-medium text-eclat-charcoal">${order.total.toFixed(2)}</p>
             </div>
             
-            <div className={STATUS_COLORS[order.status] + ' px-3 py-1.5 rounded-full text-sm font-medium flex items-center gap-1.5 whitespace-nowrap'}>
-              {STATUS_ICONS[order.status]}
-              {STATUS_LABELS[order.status]}
+            <div className="flex items-center gap-2">
+              <div className={STATUS_COLORS[order.status] + ' px-3 py-1.5 rounded-full text-sm font-medium flex items-center gap-1.5 whitespace-nowrap'}>
+                {STATUS_ICONS[order.status]}
+                {STATUS_LABELS[order.status]}
+              </div>
+              
+              <div className={PAYMENT_STATUS_COLORS[order.paymentStatus || 'unpaid'] + ' px-3 py-1.5 rounded-full text-sm font-medium flex items-center gap-1.5 whitespace-nowrap'}>
+                {order.paymentStatus === 'paid' ? (
+                  <CheckCircle className="w-3.5 h-3.5" />
+                ) : order.paymentStatus === 'refunded' ? (
+                  <ArrowLeft className="w-3.5 h-3.5" />
+                ) : (
+                  <AlertCircle className="w-3.5 h-3.5" />
+                )}
+                {PAYMENT_STATUS_LABELS[order.paymentStatus || 'unpaid']}
+              </div>
             </div>
             
             <ChevronDown 

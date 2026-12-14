@@ -67,11 +67,14 @@ interface OrderResponse {
 }
 
 type OrderStatus = 'pending' | 'confirmed' | 'baking' | 'out_for_delivery' | 'completed' | 'cancelled';
+type PaymentStatus = 'unpaid' | 'paid' | 'refunded';
 
 interface StoredOrder extends CreateOrderInput {
   orderId: string;
   orderRef: string;
   status: OrderStatus;
+  paymentStatus: PaymentStatus;
+  stripeSessionId?: string;
   createdAt: string;
 }
 
@@ -100,6 +103,7 @@ interface OrderAdapter {
   listOrders(): Promise<StoredOrder[]>;
   updateOrderStatus(idOrRef: string, status: OrderStatus): Promise<StoredOrder | null>;
   getOrderByRefAndEmail(orderRef: string, email: string): Promise<StoredOrder | null>;
+  markOrderPaid(orderIdOrSessionId: string, stripeSessionId: string): Promise<StoredOrder | null>;
 }
 
 // JSON File Adapter (Development / Fallback)
@@ -169,6 +173,19 @@ class JsonFileAdapter implements OrderAdapter {
       o.customer.email.toLowerCase() === normalizedEmail
     ) || null;
   }
+
+  async markOrderPaid(orderIdOrSessionId: string, stripeSessionId: string): Promise<StoredOrder | null> {
+    const orders = await this.readOrders();
+    const index = orders.findIndex(o => o.orderId === orderIdOrSessionId || o.stripeSessionId === orderIdOrSessionId || o.orderRef === orderIdOrSessionId);
+    if (index === -1) return null;
+    orders[index].paymentStatus = 'paid';
+    orders[index].stripeSessionId = stripeSessionId;
+    if (orders[index].status === 'pending') {
+      orders[index].status = 'confirmed';
+    }
+    await this.writeOrders(orders);
+    return orders[index];
+  }
 }
 
 // Neon/PostgreSQL Adapter (Production)
@@ -207,6 +224,15 @@ class NeonAdapter implements OrderAdapter {
       } catch {
         // Ignore if constraint already exists
       }
+      // Add payment columns if not exists
+      try {
+        await this.sql`
+          ALTER TABLE orders ADD COLUMN IF NOT EXISTS payment_status TEXT DEFAULT 'unpaid' CHECK (payment_status IN ('unpaid', 'paid', 'refunded'));
+          ALTER TABLE orders ADD COLUMN IF NOT EXISTS stripe_session_id TEXT;
+        `;
+      } catch {
+        // Ignore if columns already exist
+      }
     }
     return this.sql;
   }
@@ -214,10 +240,12 @@ class NeonAdapter implements OrderAdapter {
   async saveOrder(order: StoredOrder): Promise<void> {
     const sql = await this.getClient();
     await sql`
-      INSERT INTO orders (order_id, order_ref, status, customer, items, subtotal, tax, delivery_fee, total, created_at)
-      VALUES (${order.orderId}, ${order.orderRef}, ${order.status}, ${JSON.stringify(order.customer)}, ${JSON.stringify(order.items)}, ${order.subtotal}, ${order.tax}, ${order.deliveryFee}, ${order.total}, ${order.createdAt})
+      INSERT INTO orders (order_id, order_ref, status, payment_status, stripe_session_id, customer, items, subtotal, tax, delivery_fee, total, created_at)
+      VALUES (${order.orderId}, ${order.orderRef}, ${order.status}, ${order.paymentStatus}, ${order.stripeSessionId}, ${JSON.stringify(order.customer)}, ${JSON.stringify(order.items)}, ${order.subtotal}, ${order.tax}, ${order.deliveryFee}, ${order.total}, ${order.createdAt})
       ON CONFLICT (order_id) DO UPDATE SET
         status = EXCLUDED.status,
+        payment_status = EXCLUDED.payment_status,
+        stripe_session_id = EXCLUDED.stripe_session_id,
         customer = EXCLUDED.customer,
         items = EXCLUDED.items,
         subtotal = EXCLUDED.subtotal,
@@ -267,11 +295,28 @@ class NeonAdapter implements OrderAdapter {
     return result[0] ? this.mapRow(result[0]) : null;
   }
 
+  async markOrderPaid(orderIdOrSessionId: string, stripeSessionId: string): Promise<StoredOrder | null> {
+    const sql = await this.getClient();
+    const result = await sql`
+      UPDATE orders 
+      SET payment_status = 'paid', 
+          stripe_session_id = ${stripeSessionId},
+          status = CASE WHEN status = 'pending' THEN 'confirmed' ELSE status END
+      WHERE order_id = ${orderIdOrSessionId} 
+         OR stripe_session_id = ${orderIdOrSessionId}
+         OR order_ref = ${orderIdOrSessionId}
+      RETURNING *
+    `;
+    return result[0] ? this.mapRow(result[0]) : null;
+  }
+
   private mapRow(row: any): StoredOrder {
     return {
       orderId: row.order_id,
       orderRef: row.order_ref,
       status: row.status,
+      paymentStatus: row.payment_status || 'unpaid',
+      stripeSessionId: row.stripe_session_id,
       customer: row.customer,
       items: row.items,
       subtotal: Number(row.subtotal),
@@ -310,6 +355,8 @@ class SupabaseAdapter implements OrderAdapter {
         order_id: order.orderId,
         order_ref: order.orderRef,
         status: order.status,
+        payment_status: order.paymentStatus,
+        stripe_session_id: order.stripeSessionId,
         customer: order.customer,
         items: order.items,
         subtotal: order.subtotal,
@@ -379,11 +426,29 @@ class SupabaseAdapter implements OrderAdapter {
     return this.mapRow(data);
   }
 
+  async markOrderPaid(orderIdOrSessionId: string, stripeSessionId: string): Promise<StoredOrder | null> {
+    const client = await this.getClient();
+    const { data, error } = await client
+      .from('orders')
+      .update({
+        payment_status: 'paid',
+        stripe_session_id: stripeSessionId,
+        status: 'confirmed',
+      })
+      .or(`order_id.eq.${orderIdOrSessionId},stripe_session_id.eq.${orderIdOrSessionId},order_ref.eq.${orderIdOrSessionId}`)
+      .select()
+      .single();
+    if (error || !data) return null;
+    return this.mapRow(data);
+  }
+
   private mapRow(row: any): StoredOrder {
     return {
       orderId: row.order_id,
       orderRef: row.order_ref,
       status: row.status,
+      paymentStatus: row.payment_status || 'unpaid',
+      stripeSessionId: row.stripe_session_id,
       customer: row.customer,
       items: row.items,
       subtotal: Number(row.subtotal),
@@ -603,6 +668,7 @@ export async function createOrder(input: CreateOrderInput): Promise<OrderRespons
       orderId,
       orderRef,
       status: 'pending',
+      paymentStatus: 'unpaid',
       createdAt: new Date().toISOString(),
     };
     
@@ -653,6 +719,11 @@ export async function updateOrderStatus(idOrRef: string, status: OrderStatus): P
 export async function getOrderByRefAndEmail(orderRef: string, email: string): Promise<StoredOrder | null> {
   const orderAdapter = getAdapter();
   return orderAdapter.getOrderByRefAndEmail(orderRef, email);
+}
+
+export async function markOrderPaid(orderIdOrSessionId: string, stripeSessionId: string): Promise<StoredOrder | null> {
+  const orderAdapter = getAdapter();
+  return orderAdapter.markOrderPaid(orderIdOrSessionId, stripeSessionId);
 }
 
 function generateOrderRef(): string {

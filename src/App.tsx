@@ -8,12 +8,15 @@ import ProductDetail from './pages/ProductDetail';
 import Checkout from './pages/Checkout';
 import Admin from './pages/Admin';
 import TrackOrder from './pages/TrackOrder';
+import NotFound from './pages/NotFound';
+import { PageMeta } from './components/PageMeta';
 import './index.css';
 
 function App() {
   return (
     <ToastProvider>
       <Router>
+        <PageMeta />
         <Layout>
           <Routes>
             <Route path="/" element={<Home />} />
@@ -23,6 +26,7 @@ function App() {
             <Route path="/checkout" element={<Checkout />} />
             <Route path="/admin" element={<Admin />} />
             <Route path="/track" element={<TrackOrder />} />
+            <Route path="*" element={<NotFound />} />
           </Routes>
         </Layout>
       </Router>

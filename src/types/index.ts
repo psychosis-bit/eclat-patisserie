@@ -68,10 +68,14 @@ export interface Order {
   deliveryFee: number;
   total: number;
   status: OrderStatus;
+  paymentStatus: PaymentStatus;
+  stripeSessionId?: string;
   createdAt: Date;
   deliveryDate?: Date;
   deliveryType: 'delivery' | 'pickup';
 }
+
+export type PaymentStatus = 'unpaid' | 'paid' | 'refunded';
 
 export type OrderStatus = 'pending' | 'confirmed' | 'baking' | 'out_for_delivery' | 'completed' | 'cancelled';
 

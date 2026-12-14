@@ -9,26 +9,20 @@ const footerLinks = {
     { label: 'Wedding Cakes', href: '/cakes?category=wedding' },
     { label: 'Birthday Cakes', href: '/cakes?category=birthday' },
     { label: 'Custom Orders', href: '/customizer' },
+    { label: 'Track Your Order', href: '/track' },
   ],
   company: [
     { label: 'Our Story', href: '/#story' },
-    { label: 'Press & Media', href: '/press' },
-    { label: 'Careers', href: '/careers' },
-    { label: 'Sustainability', href: '/sustainability' },
-    { label: 'Wholesale', href: '/wholesale' },
   ],
   support: [
     { label: 'Contact Us', href: '/#contact' },
-    { label: 'Delivery Info', href: '/delivery' },
-    { label: 'FAQs', href: '/faq' },
-    { label: 'Order Tracking', href: '/tracking' },
-    { label: 'Returns & Refunds', href: '/returns' },
+    { label: 'Delivery Info', href: '/#contact' },
+    { label: 'FAQs', href: '/#contact' },
+    { label: 'Order Tracking', href: '/track' },
   ],
   legal: [
-    { label: 'Privacy Policy', href: '/privacy' },
-    { label: 'Terms of Service', href: '/terms' },
-    { label: 'Cookie Policy', href: '/cookies' },
-    { label: 'Accessibility', href: '/accessibility' },
+    { label: 'Privacy Policy', href: '/#contact' },
+    { label: 'Terms of Service', href: '/#contact' },
   ],
 };
 

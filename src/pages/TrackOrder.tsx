@@ -4,13 +4,14 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { 
   Truck, MapPin, Calendar, Clock, Package, 
   CheckCircle, AlertCircle, XCircle, Loader2,
-  DollarSign
+  DollarSign, ArrowLeft
 } from 'lucide-react';
 import { useToast } from '../components/ui/Toast';
 import { Button } from '../components/ui/Button';
 import { Input } from '../components/ui/Input';
 
 type OrderStatus = 'pending' | 'confirmed' | 'baking' | 'out_for_delivery' | 'completed' | 'cancelled';
+type PaymentStatus = 'unpaid' | 'paid' | 'refunded';
 
 interface TrackOrderItem {
   name: string;
@@ -31,6 +32,7 @@ interface TrackOrderResponse {
   order?: {
     orderRef: string;
     status: OrderStatus;
+    paymentStatus: PaymentStatus;
     createdAt: string;
     deliveryType: 'delivery' | 'pickup';
     preferredDate: string;
@@ -45,6 +47,18 @@ interface TrackOrderResponse {
   };
   message?: string;
 }
+
+const PAYMENT_STATUS_LABELS: Record<PaymentStatus, string> = {
+  unpaid: 'Payment Pending',
+  paid: 'Paid',
+  refunded: 'Refunded',
+};
+
+const PAYMENT_STATUS_COLORS: Record<PaymentStatus, string> = {
+  unpaid: 'bg-amber-100 text-amber-700 border-amber-200',
+  paid: 'bg-green-100 text-green-700 border-green-200',
+  refunded: 'bg-blue-100 text-blue-700 border-blue-200',
+};
 
 const STATUS_STEPS: Array<{ key: OrderStatus; label: string; icon: React.ReactNode }> = [
   { key: 'pending', label: 'Order Placed', icon: <Package className="w-5 h-5" /> },
@@ -301,9 +315,22 @@ export default function TrackOrder() {
                         })}
                       </p>
                     </div>
-                    <div className={STATUS_COLORS[order.status] + ' px-4 py-2 rounded-full text-sm font-medium flex items-center gap-2 whitespace-nowrap'}>
-                      {STATUS_STEPS.find(s => s.key === order.status)?.icon}
-                      {STATUS_LABELS[order.status]}
+                    <div className="flex items-center gap-3">
+                      <div className={STATUS_COLORS[order.status] + ' px-4 py-2 rounded-full text-sm font-medium flex items-center gap-2 whitespace-nowrap'}>
+                        {STATUS_STEPS.find(s => s.key === order.status)?.icon}
+                        {STATUS_LABELS[order.status]}
+                      </div>
+                      
+                      <div className={PAYMENT_STATUS_COLORS[order.paymentStatus || 'unpaid'] + ' px-4 py-2 rounded-full text-sm font-medium flex items-center gap-2 whitespace-nowrap'}>
+                        {order.paymentStatus === 'paid' ? (
+                          <CheckCircle className="w-4 h-4" />
+                        ) : order.paymentStatus === 'refunded' ? (
+                          <ArrowLeft className="w-4 h-4" />
+                        ) : (
+                          <AlertCircle className="w-4 h-4" />
+                        )}
+                        {PAYMENT_STATUS_LABELS[order.paymentStatus || 'unpaid']}
+                      </div>
                     </div>
                   </div>
 
