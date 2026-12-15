@@ -123,13 +123,13 @@ export default function CakeCard({ cake, index = 0, variant = 'default', size }:
               className="space-y-3 text-eclat-cream"
             >
               {/* Row 1: Category label left, Featured badge right */}
-              <div className="flex items-center justify-between">
-                <div>
+              <div className="flex items-center justify-between pr-12">
+                <div className="min-w-0">
                   <span className="text-[10px] tracking-widest uppercase text-eclat-gold/80">{cake.category}</span>
-                  <h3 className="font-serif text-xl lg:text-2xl font-medium mt-0.5">{cake.name}</h3>
+                  <h3 className="font-serif text-xl lg:text-2xl font-medium mt-0.5 truncate">{cake.name}</h3>
                 </div>
                 {cake.featured && (
-                  <span className="px-2 py-0.5 text-[10px] font-medium tracking-wider uppercase bg-eclat-gold text-eclat-dark-chocolate rounded">
+                  <span className="flex-shrink-0 px-2 py-0.5 text-[10px] font-medium tracking-wider uppercase bg-eclat-gold text-eclat-dark-chocolate rounded">
                     Featured
                   </span>
                 )}
@@ -155,15 +155,15 @@ export default function CakeCard({ cake, index = 0, variant = 'default', size }:
           </div>
 
           {/* Bottom action row - Price left, ADD TO ORDER middle, VIEW DETAILS right */}
-          <div className="flex items-center justify-between gap-3 pt-2 border-t border-eclat-cream/20">
-            <span className="font-serif text-xl font-medium text-eclat-cream">
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-eclat-cream/20">
+            <span className="font-serif text-xl font-medium text-eclat-cream shrink-0">
               ${cake.price + (selectedSize?.price ?? 0)}
             </span>
-            <div className="flex items-center gap-2">
-              <Button variant="gold" size="sm" onClick={handleAddToCart} className="whitespace-nowrap">
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <Button variant="gold" size="sm" onClick={handleAddToCart} className="whitespace-nowrap px-3 py-1.5">
                 Add to Order
               </Button>
-              <Button variant="ghost" size="sm" onClick={handleViewDetails} className="text-eclat-cream hover:text-eclat-gold whitespace-nowrap">
+              <Button variant="ghost" size="sm" onClick={handleViewDetails} className="text-eclat-cream hover:text-eclat-gold whitespace-nowrap px-3 py-1.5">
                 View Details
                 <ChevronRight className="w-3 h-3 ml-0.5" />
               </Button>
