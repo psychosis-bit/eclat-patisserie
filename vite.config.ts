@@ -34,16 +34,8 @@ async function getPricingModule() {
 }
 
 // Import admin session and CSRF utilities for dev middleware
-async function getAdminSessionModule() {
-  return import('./api/lib/adminSessions.ts');
-}
-
 async function getCsrfModule() {
   return import('./api/lib/csrf.ts');
-}
-
-async function getOrderStoreModule() {
-  return import('./api/lib/orderStore.ts');
 }
 
 function getCookieValue(cookieHeader: string | undefined, name: string): string | null {
@@ -429,16 +421,6 @@ export default defineConfig({
           return { token, expiresAt };
         }
 
-        function verifyDevAdminSession(token: string) {
-          const session = adminSessionsStore.get(token);
-          if (!session || session.expiresAt < Date.now()) return null;
-          return { token: session.token, expiresAt: session.expiresAt };
-        }
-
-        function revokeDevAdminSession(token: string) {
-          return adminSessionsStore.delete(token);
-        }
-
         server.middlewares.use('/api/admin/login', async (req, res) => {
           const { issueCsrfTokens } = await getCsrfModule();
 
@@ -506,13 +488,8 @@ export default defineConfig({
           const sessionCookie = `admin_session=${session.token}; HttpOnly${secureSuffix}; Path=/; SameSite=Lax; Max-Age=86400`;
           
           const existing = res.getHeader('Set-Cookie');
-          if (existing === undefined) {
-            res.setHeader('Set-Cookie', sessionCookie);
-          } else if (Array.isArray(existing)) {
-            res.setHeader('Set-Cookie', [...existing, sessionCookie]);
-          } else {
-            res.setHeader('Set-Cookie', [existing, sessionCookie]);
-          }
+          const cookieArray: string[] = existing === undefined ? [] : Array.isArray(existing) ? existing : [String(existing)];
+          res.setHeader('Set-Cookie', [...cookieArray, sessionCookie]);
 
           const { token: csrfToken } = issueCsrfTokens(res);
 
@@ -548,13 +525,8 @@ export default defineConfig({
           const clearSessionCookie = 'admin_session=; HttpOnly; Path=/; SameSite=Lax; Max-Age=0';
           
           const existing = res.getHeader('Set-Cookie');
-          if (existing === undefined) {
-            res.setHeader('Set-Cookie', clearSessionCookie);
-          } else if (Array.isArray(existing)) {
-            res.setHeader('Set-Cookie', [...existing, clearSessionCookie]);
-          } else {
-            res.setHeader('Set-Cookie', [existing, clearSessionCookie]);
-          }
+          const cookieArray: string[] = existing === undefined ? [] : Array.isArray(existing) ? existing : [String(existing)];
+          res.setHeader('Set-Cookie', [...cookieArray, clearSessionCookie]);
 
           clearCsrfCookie(res);
 
