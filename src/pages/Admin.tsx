@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useCallback } from 'react';
+import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { 
   Eye, EyeOff, Search, RefreshCw, LogOut, 
@@ -70,6 +70,34 @@ interface Order {
   createdAt: string;
 }
 
+interface MeResponse {
+  success: boolean;
+  authenticated: boolean;
+  csrfToken?: string;
+  expiresAt?: number;
+  message?: string;
+}
+
+interface LoginResponse {
+  success: boolean;
+  csrfToken?: string;
+  expiresAt?: number;
+  message?: string;
+  retryAfterSeconds?: number;
+}
+
+interface OrdersResponse {
+  success: boolean;
+  orders?: Order[];
+  message?: string;
+}
+
+interface StatusUpdateResponse {
+  success: boolean;
+  order?: Order;
+  message?: string;
+}
+
 const STATUS_LABELS: Record<OrderStatus, string> = {
   pending: 'Pending',
   confirmed: 'Confirmed',
@@ -114,6 +142,7 @@ const STATUSES: OrderStatus[] = ['pending', 'confirmed', 'baking', 'out_for_deli
 export default function Admin() {
   const { toast } = useToast();
   const [isAuthenticated, setIsAuthenticated] = useState(false);
+  const [isCheckingAuth, setIsCheckingAuth] = useState(true);
   const [password, setPassword] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [orders, setOrders] = useState<Order[]>([]);
@@ -123,6 +152,7 @@ export default function Admin() {
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [expandedOrderId, setExpandedOrderId] = useState<string | null>(null);
   const [showPassword, setShowPassword] = useState(false);
+  const csrfTokenRef = useRef<string | null>(null);
 
   const applyFilters = useCallback((orderList: Order[]) => {
     let result = orderList;
@@ -146,19 +176,18 @@ export default function Admin() {
   const fetchOrders = useCallback(async () => {
     setIsRefreshing(true);
     try {
-      const token = sessionStorage.getItem('admin_token') || 'eclat-admin-2026';
       const response = await fetch('/api/admin/orders', {
-        headers: { Authorization: `Bearer ${token}` },
+        credentials: 'include',
       });
       if (response.ok) {
-        const data = await response.json();
-        if (data.success) {
+        const data = await response.json() as OrdersResponse;
+        if (data.success && data.orders) {
           setOrders(data.orders);
           applyFilters(data.orders);
         }
       } else if (response.status === 401) {
-        sessionStorage.removeItem('admin_token');
         setIsAuthenticated(false);
+        csrfTokenRef.current = null;
         toast('Session expired. Please sign in again.', 'error');
       }
     } catch (error) {
@@ -171,11 +200,46 @@ export default function Admin() {
 
   // Check for existing session on mount
   useEffect(() => {
-    const savedToken = sessionStorage.getItem('admin_token');
-    if (savedToken) {
-      setIsAuthenticated(true);
-      fetchOrders();
-    }
+    let mounted = true;
+    const checkAuth = async () => {
+      try {
+        const response = await fetch('/api/admin/me', {
+          credentials: 'include',
+        });
+        if (response.ok) {
+          const data = await response.json() as MeResponse;
+          if (data.success && data.authenticated) {
+            csrfTokenRef.current = data.csrfToken || null;
+            if (mounted) {
+              setIsAuthenticated(true);
+              await fetchOrders();
+            }
+          } else {
+            if (mounted) {
+              setIsAuthenticated(false);
+              csrfTokenRef.current = null;
+            }
+          }
+        } else {
+          if (mounted) {
+            setIsAuthenticated(false);
+            csrfTokenRef.current = null;
+          }
+        }
+      } catch (error) {
+        console.error('Auth check failed:', error);
+        if (mounted) {
+          setIsAuthenticated(false);
+          csrfTokenRef.current = null;
+        }
+      } finally {
+        if (mounted) {
+          setIsCheckingAuth(false);
+        }
+      }
+    };
+    checkAuth();
+    return () => { mounted = false; };
   }, [fetchOrders]);
 
   useEffect(() => {
@@ -186,17 +250,26 @@ export default function Admin() {
     e.preventDefault();
     setIsLoading(true);
     try {
-      const response = await fetch('/api/admin/orders', {
-        headers: { Authorization: `Bearer ${password}` },
+      const response = await fetch('/api/admin/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ password }),
       });
-      if (response.ok) {
-        sessionStorage.setItem('admin_token', password);
+      const data = await response.json() as LoginResponse;
+      if (response.ok && data.success) {
+        csrfTokenRef.current = data.csrfToken || null;
         setIsAuthenticated(true);
         setPassword('');
         toast('Welcome to the Bakery Admin', 'success');
-        fetchOrders();
+        await fetchOrders();
+      } else if (response.status === 429) {
+        const retryAfter = data.retryAfterSeconds 
+          ? ` Please try again in ${data.retryAfterSeconds} seconds.`
+          : '';
+        toast(`Too many login attempts.${retryAfter}`, 'error');
       } else {
-        toast('Invalid password', 'error');
+        toast(data.message || 'Invalid password', 'error');
       }
     } catch (error) {
       console.error('Login error:', error);
@@ -206,31 +279,50 @@ export default function Admin() {
     }
   };
 
-  const handleLogout = () => {
-    sessionStorage.removeItem('admin_token');
-    setIsAuthenticated(false);
-    setOrders([]);
-    setFilteredOrders([]);
-    toast('Signed out successfully', 'info');
+  const handleLogout = async () => {
+    try {
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (csrfTokenRef.current) {
+        headers['x-csrf-token'] = csrfTokenRef.current;
+      }
+      await fetch('/api/admin/logout', {
+        method: 'POST',
+        headers,
+        credentials: 'include',
+      });
+    } catch (error) {
+      console.error('Logout error:', error);
+    } finally {
+      csrfTokenRef.current = null;
+      setIsAuthenticated(false);
+      setOrders([]);
+      setFilteredOrders([]);
+      toast('Signed out successfully', 'info');
+    }
   };
 
   const handleStatusChange = async (orderId: string, newStatus: OrderStatus) => {
     try {
-      const token = sessionStorage.getItem('admin_token') || 'eclat-admin-2026';
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (csrfTokenRef.current) {
+        headers['x-csrf-token'] = csrfTokenRef.current;
+      }
       const response = await fetch('/api/admin/orders', {
         method: 'PATCH',
-        headers: { 
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}` 
-        },
+        headers,
+        credentials: 'include',
         body: JSON.stringify({ id: orderId, status: newStatus }),
       });
       if (response.ok) {
-        const data = await response.json();
-        if (data.success) {
-          setOrders(prev => prev.map(o => o.orderId === orderId ? data.order : o));
+        const data = await response.json() as StatusUpdateResponse;
+        if (data.success && data.order) {
+          setOrders(prev => prev.map(o => o.orderId === orderId ? data.order! : o));
           toast(`Order ${data.order.orderRef} status updated to ${STATUS_LABELS[newStatus]}`, 'success');
         }
+      } else if (response.status === 401) {
+        csrfTokenRef.current = null;
+        setIsAuthenticated(false);
+        toast('Session expired. Please sign in again.', 'error');
       } else {
         toast('Failed to update status', 'error');
       }
@@ -257,6 +349,29 @@ export default function Admin() {
       totalRevenue: orders.filter(o => o.status !== 'cancelled').reduce((sum, o) => sum + o.total, 0),
     };
   }, [orders]);
+
+  if (isCheckingAuth) {
+    return (
+      <div className="min-h-screen bg-eclat-cream flex items-center justify-center pt-32 px-6">
+        <motion.div
+          initial={{ opacity: 0, y: 20 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.6 }}
+          className="w-full max-w-md"
+        >
+          <div className="bg-eclat-ivory/50 rounded-3xl p-8 lg:p-12 border border-eclat-ivory shadow-xl">
+            <div className="text-center">
+              <div className="w-16 h-16 mx-auto mb-4 bg-eclat-gold/20 rounded-full flex items-center justify-center">
+                <Package className="w-8 h-8 text-eclat-gold" />
+              </div>
+              <Loader2 className="w-8 h-8 mx-auto text-eclat-gold animate-spin" />
+              <p className="text-eclat-chocolate/60 mt-4">Checking session...</p>
+            </div>
+          </div>
+        </motion.div>
+      </div>
+    );
+  }
 
   if (!isAuthenticated) {
     return (
@@ -322,10 +437,6 @@ export default function Admin() {
                 )}
               </Button>
             </form>
-
-            <p className="text-center text-xs text-eclat-chocolate/40 mt-6">
-              Default dev password: <code className="bg-eclat-cream px-2 py-0.5 rounded font-mono text-eclat-chocolate">eclat-admin-2026</code>
-            </p>
           </div>
         </motion.div>
       </div>

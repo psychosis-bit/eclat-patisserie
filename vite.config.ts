@@ -33,8 +33,61 @@ async function getPricingModule() {
   return import('./api/lib/pricing.ts')
 }
 
-// Admin password for local dev (falls back to this if ADMIN_PASSWORD not set)
-const ADMIN_PASSWORD = (process.env.ADMIN_PASSWORD || 'eclat-admin-2026').trim();
+// Import admin session and CSRF utilities for dev middleware
+async function getAdminSessionModule() {
+  return import('./api/lib/adminSessions.ts');
+}
+
+async function getCsrfModule() {
+  return import('./api/lib/csrf.ts');
+}
+
+async function getOrderStoreModule() {
+  return import('./api/lib/orderStore.ts');
+}
+
+function getCookieValue(cookieHeader: string | undefined, name: string): string | null {
+  if (!cookieHeader) return null;
+  const cookies = cookieHeader.split(';').map(c => c.trim());
+  for (const cookie of cookies) {
+    if (cookie.startsWith(`${name}=`)) {
+      return cookie.slice(name.length + 1);
+    }
+  }
+  return null;
+}
+
+function isSameOrigin(req: { headers: Record<string, string | string[] | undefined> }): boolean {
+  const origin = req.headers.origin;
+  const host = req.headers.host;
+  if (!origin || !host) return true;
+  try {
+    const originUrl = new URL(Array.isArray(origin) ? origin[0] : origin);
+    const hostValue = Array.isArray(host) ? host[0] : host;
+    // Allow localhost variants
+    if (originUrl.host === hostValue) return true;
+    // Allow localhost with/without port
+    if (originUrl.hostname === 'localhost' && hostValue.startsWith('localhost')) return true;
+    if (originUrl.hostname === '127.0.0.1' && hostValue.startsWith('127.0.0.1')) return true;
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+// Shared in-memory admin session store for dev mode
+const adminSessionsStore = new Map<string, { token: string; expiresAt: number; ip: string; userAgent?: string }>();
+
+function getAdminSessionsStore() {
+  return adminSessionsStore;
+}
+
+// Shared in-memory order store for dev mode
+const ordersStore = new Map<string, any>();
+
+function getOrdersStore() {
+  return ordersStore;
+}
 
 // https://vite.dev/config/
 export default defineConfig({
@@ -182,82 +235,333 @@ export default defineConfig({
       name: 'api-admin-orders-middleware',
       configureServer(server) {
         server.middlewares.use('/api/admin/orders', async (req, res) => {
-          // Auth check
-          const authHeader = req.headers.authorization;
-          if (!authHeader || !authHeader.startsWith('Bearer ')) {
-            res.statusCode = 401
-            res.setHeader('Content-Type', 'application/json')
-            res.end(JSON.stringify({ success: false, message: 'Unauthorized' }))
-            return
+          // Authenticate via admin_session cookie (in-memory for dev)
+          const cookieHeader = req.headers.cookie;
+          const sessionToken = getCookieValue(cookieHeader, 'admin_session');
+          
+          if (!sessionToken) {
+            res.statusCode = 401;
+            res.setHeader('Content-Type', 'application/json');
+            res.end(JSON.stringify({ success: false, message: 'Unauthorized' }));
+            return;
           }
-          const token = authHeader.slice(7).trim()
-          if (token !== ADMIN_PASSWORD) {
-            res.statusCode = 401
-            res.setHeader('Content-Type', 'application/json')
-            res.end(JSON.stringify({ success: false, message: 'Unauthorized' }))
-            return
+
+          const adminSessions = getAdminSessionsStore();
+          const session = adminSessions.get(sessionToken);
+          if (!session || session.expiresAt < Date.now()) {
+            res.statusCode = 401;
+            res.setHeader('Content-Type', 'application/json');
+            res.end(JSON.stringify({ success: false, message: 'Unauthorized' }));
+            return;
+          }
+
+          // CSRF + Origin check for state-changing methods
+          const isStateChanging = !['GET', 'HEAD', 'OPTIONS'].includes(req.method ?? '');
+          if (isStateChanging) {
+            const { csrfProtection } = await getCsrfModule();
+            if (!csrfProtection(req, res)) {
+              res.statusCode = 403;
+              res.setHeader('Content-Type', 'application/json');
+              res.end(JSON.stringify({ success: false, message: 'Invalid CSRF token' }));
+              return;
+            }
+            if (!isSameOrigin(req)) {
+              res.statusCode = 403;
+              res.setHeader('Content-Type', 'application/json');
+              res.end(JSON.stringify({ success: false, message: 'Cross-origin request not allowed' }));
+              return;
+            }
           }
 
           try {
-            // Import orderStore functions dynamically
-            const { listOrders, updateOrderStatus } = await import('./api/lib/orderStore.ts')
+            // In-memory order store for dev
+            const ordersStore = getOrdersStore();
 
             if (req.method === 'GET') {
-              const orders = await listOrders()
-              res.statusCode = 200
-              res.setHeader('Content-Type', 'application/json')
-              res.end(JSON.stringify({ success: true, orders }))
-              return
+              const orders = Array.from(ordersStore.values());
+              res.statusCode = 200;
+              res.setHeader('Content-Type', 'application/json');
+              res.end(JSON.stringify({ success: true, orders }));
+              return;
             }
 
             if (req.method === 'PATCH') {
               const body = await new Promise<string>((resolve) => {
-                let data = ''
-                req.on('data', chunk => data += chunk)
-                req.on('end', () => resolve(data))
-              })
-              const { id, status } = JSON.parse(body)
-              
+                let data = '';
+                req.on('data', chunk => data += chunk);
+                req.on('end', () => resolve(data));
+              });
+              const { id, status } = JSON.parse(body);
+
               if (!id || !status) {
-                res.statusCode = 400
-                res.setHeader('Content-Type', 'application/json')
-                res.end(JSON.stringify({ success: false, message: 'Missing required fields: id and status' }))
-                return
+                res.statusCode = 400;
+                res.setHeader('Content-Type', 'application/json');
+                res.end(JSON.stringify({ success: false, message: 'Missing required fields: id and status' }));
+                return;
               }
 
-              const validStatuses = ['pending', 'confirmed', 'baking', 'out_for_delivery', 'completed', 'cancelled']
+              const validStatuses = ['pending', 'confirmed', 'baking', 'out_for_delivery', 'completed', 'cancelled'];
               if (!validStatuses.includes(status)) {
-                res.statusCode = 400
-                res.setHeader('Content-Type', 'application/json')
-                res.end(JSON.stringify({ success: false, message: `Invalid status. Must be one of: ${validStatuses.join(', ')}` }))
-                return
+                res.statusCode = 400;
+                res.setHeader('Content-Type', 'application/json');
+                res.end(JSON.stringify({ success: false, message: `Invalid status. Must be one of: ${validStatuses.join(', ')}` }));
+                return;
               }
 
-              const order = await updateOrderStatus(id, status as any)
-              
+              const order = ordersStore.get(id);
               if (!order) {
-                res.statusCode = 404
-                res.setHeader('Content-Type', 'application/json')
-                res.end(JSON.stringify({ success: false, message: 'Order not found' }))
-                return
+                res.statusCode = 404;
+                res.setHeader('Content-Type', 'application/json');
+                res.end(JSON.stringify({ success: false, message: 'Order not found' }));
+                return;
               }
 
-              res.statusCode = 200
-              res.setHeader('Content-Type', 'application/json')
-              res.end(JSON.stringify({ success: true, order }))
-              return
+              order.status = status;
+              ordersStore.set(id, order);
+
+              res.statusCode = 200;
+              res.setHeader('Content-Type', 'application/json');
+              res.end(JSON.stringify({ success: true, order }));
+              return;
             }
 
-            res.statusCode = 405
-            res.setHeader('Content-Type', 'application/json')
-            res.end(JSON.stringify({ success: false, message: 'Method not allowed' }))
+            res.statusCode = 405;
+            res.setHeader('Content-Type', 'application/json');
+            res.end(JSON.stringify({ success: false, message: 'Method not allowed' }));
           } catch (error) {
-            console.error('[dev] Admin API error:', error)
-            res.statusCode = 500
-            res.setHeader('Content-Type', 'application/json')
-            res.end(JSON.stringify({ success: false, message: 'Internal server error' }))
+            console.error('[dev] Admin API error:', error);
+            res.statusCode = 500;
+            res.setHeader('Content-Type', 'application/json');
+            res.end(JSON.stringify({ success: false, message: 'Internal server error' }));
           }
-        })
+        });
+      },
+    },
+    // Vite dev middleware for /api/admin/me
+    {
+      name: 'api-admin-me-middleware',
+      configureServer(server) {
+        server.middlewares.use('/api/admin/me', async (req, res) => {
+          const { issueCsrfTokens } = await getCsrfModule();
+          const cookieHeader = req.headers.cookie;
+          const sessionToken = getCookieValue(cookieHeader, 'admin_session');
+
+          if (req.method !== 'GET') {
+            res.statusCode = 405;
+            res.setHeader('Content-Type', 'application/json');
+            res.end(JSON.stringify({ success: false, message: 'Method not allowed' }));
+            return;
+          }
+
+          if (!sessionToken) {
+            res.statusCode = 401;
+            res.setHeader('Content-Type', 'application/json');
+            res.end(JSON.stringify({ success: false, authenticated: false, message: 'Unauthorized' }));
+            return;
+          }
+
+          // In-memory admin session store for dev (shared with login middleware)
+          const adminSessions = getAdminSessionsStore();
+          const session = adminSessions.get(sessionToken);
+          if (!session || session.expiresAt < Date.now()) {
+            res.statusCode = 401;
+            res.setHeader('Content-Type', 'application/json');
+            res.end(JSON.stringify({ success: false, authenticated: false, message: 'Unauthorized' }));
+            return;
+          }
+
+          const { token: csrfToken } = issueCsrfTokens(res);
+          res.statusCode = 200;
+          res.setHeader('Content-Type', 'application/json');
+          res.end(JSON.stringify({ success: true, authenticated: true, csrfToken, expiresAt: session.expiresAt }));
+        });
+      },
+    },
+    // Vite dev middleware for /api/admin/login
+    {
+      name: 'api-admin-login-middleware',
+      configureServer(server) {
+        // In-memory rate limit store for dev (since no DATABASE_URL in dev)
+        const loginRateLimits = new Map<string, { count: number; resetAt: number }>();
+        const RATE_LIMIT_WINDOW_MS = 15 * 60 * 1000; // 15 minutes
+        const MAX_ATTEMPTS = 5;
+
+        function getClientIp(req: any): string {
+          const forwarded = req.headers?.['x-forwarded-for'];
+          if (forwarded) {
+            const ips = (Array.isArray(forwarded) ? forwarded[0] : forwarded).split(',');
+            return ips[0].trim();
+          }
+          const realIp = req.headers?.['x-real-ip'];
+          if (realIp) {
+            return Array.isArray(realIp) ? realIp[0] : realIp;
+          }
+          return req.socket?.remoteAddress || req.connection?.remoteAddress || 'unknown';
+        }
+
+        function checkRateLimit(ip: string): { allowed: boolean; retryAfterSeconds: number } {
+          const now = Date.now();
+          const record = loginRateLimits.get(ip);
+          if (!record || record.resetAt < now) {
+            loginRateLimits.set(ip, { count: 1, resetAt: now + RATE_LIMIT_WINDOW_MS });
+            return { allowed: true, retryAfterSeconds: Math.ceil(RATE_LIMIT_WINDOW_MS / 1000) };
+          }
+          if (record.count >= MAX_ATTEMPTS) {
+            return { allowed: false, retryAfterSeconds: Math.ceil((record.resetAt - now) / 1000) };
+          }
+          record.count++;
+          return { allowed: true, retryAfterSeconds: Math.ceil((record.resetAt - now) / 1000) };
+        }
+
+        function resetRateLimit(ip: string): void {
+          loginRateLimits.delete(ip);
+        }
+
+        const SESSION_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
+        const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'eclat-admin-2026';
+
+        function createDevAdminSession(password: string, ip?: string, userAgent?: string) {
+          if (password !== ADMIN_PASSWORD) return null;
+          const token = Math.random().toString(36).substring(2) + Date.now().toString(36);
+          const expiresAt = Date.now() + SESSION_TTL_MS;
+          const session = { token, expiresAt, ip: ip || 'unknown', userAgent };
+          adminSessionsStore.set(token, session);
+          return { token, expiresAt };
+        }
+
+        function verifyDevAdminSession(token: string) {
+          const session = adminSessionsStore.get(token);
+          if (!session || session.expiresAt < Date.now()) return null;
+          return { token: session.token, expiresAt: session.expiresAt };
+        }
+
+        function revokeDevAdminSession(token: string) {
+          return adminSessionsStore.delete(token);
+        }
+
+        server.middlewares.use('/api/admin/login', async (req, res) => {
+          const { issueCsrfTokens } = await getCsrfModule();
+
+          if (req.method !== 'POST') {
+            res.statusCode = 405;
+            res.setHeader('Content-Type', 'application/json');
+            res.end(JSON.stringify({ success: false, message: 'Method not allowed' }));
+            return;
+          }
+
+          const origin = req.headers.origin;
+          const host = req.headers.host;
+          if (origin && host) {
+            try {
+              const originUrl = new URL(Array.isArray(origin) ? origin[0] : origin);
+              if (originUrl.host !== (Array.isArray(host) ? host[0] : host)) {
+                res.statusCode = 403;
+                res.setHeader('Content-Type', 'application/json');
+                res.end(JSON.stringify({ success: false, message: 'Cross-origin request not allowed' }));
+                return;
+              }
+            } catch {
+              res.statusCode = 403;
+              res.setHeader('Content-Type', 'application/json');
+              res.end(JSON.stringify({ success: false, message: 'Cross-origin request not allowed' }));
+              return;
+            }
+          }
+
+          const ip = getClientIp(req);
+          const rateLimit = checkRateLimit(ip);
+          if (!rateLimit.allowed) {
+            res.setHeader('Retry-After', String(rateLimit.retryAfterSeconds));
+            res.statusCode = 429;
+            res.setHeader('Content-Type', 'application/json');
+            res.end(JSON.stringify({ success: false, message: 'Too many login attempts. Please try again later.', retryAfterSeconds: rateLimit.retryAfterSeconds }));
+            return;
+          }
+
+          const body = await new Promise<string>((resolve) => {
+            let data = '';
+            req.on('data', chunk => data += chunk);
+            req.on('end', () => resolve(data));
+          });
+          const { password } = JSON.parse(body) as { password?: string };
+          if (!password || typeof password !== 'string' || password.trim() === '') {
+            res.statusCode = 400;
+            res.setHeader('Content-Type', 'application/json');
+            res.end(JSON.stringify({ success: false, message: 'Password is required' }));
+            return;
+          }
+
+          const session = createDevAdminSession(password.trim(), ip, req.headers['user-agent'] as string | undefined);
+          if (!session) {
+            res.statusCode = 401;
+            res.setHeader('Content-Type', 'application/json');
+            res.end(JSON.stringify({ success: false, message: 'Invalid password' }));
+            return;
+          }
+
+          resetRateLimit(ip);
+
+          const isSecure = process.env.NODE_ENV === 'production' || process.env.VERCEL === '1';
+          const secureSuffix = isSecure ? '; Secure' : '';
+          const sessionCookie = `admin_session=${session.token}; HttpOnly${secureSuffix}; Path=/; SameSite=Lax; Max-Age=86400`;
+          
+          const existing = res.getHeader('Set-Cookie');
+          if (existing === undefined) {
+            res.setHeader('Set-Cookie', sessionCookie);
+          } else if (Array.isArray(existing)) {
+            res.setHeader('Set-Cookie', [...existing, sessionCookie]);
+          } else {
+            res.setHeader('Set-Cookie', [existing, sessionCookie]);
+          }
+
+          const { token: csrfToken } = issueCsrfTokens(res);
+
+          res.statusCode = 200;
+          res.setHeader('Content-Type', 'application/json');
+          res.end(JSON.stringify({ success: true, csrfToken, expiresAt: session.expiresAt }));
+        });
+      },
+    },
+    // Vite dev middleware for /api/admin/logout
+    {
+      name: 'api-admin-logout-middleware',
+      configureServer(server) {
+        server.middlewares.use('/api/admin/logout', async (req, res) => {
+          const { clearCsrfCookie } = await getCsrfModule();
+
+          if (req.method !== 'POST') {
+            res.statusCode = 405;
+            res.setHeader('Content-Type', 'application/json');
+            res.end(JSON.stringify({ success: false, message: 'Method not allowed' }));
+            return;
+          }
+
+          const cookieHeader = req.headers.cookie;
+          const token = getCookieValue(cookieHeader, 'admin_session');
+
+          // In-memory admin session store for dev (shared with login middleware)
+          const adminSessions = getAdminSessionsStore();
+          if (token) {
+            adminSessions.delete(token);
+          }
+
+          const clearSessionCookie = 'admin_session=; HttpOnly; Path=/; SameSite=Lax; Max-Age=0';
+          
+          const existing = res.getHeader('Set-Cookie');
+          if (existing === undefined) {
+            res.setHeader('Set-Cookie', clearSessionCookie);
+          } else if (Array.isArray(existing)) {
+            res.setHeader('Set-Cookie', [...existing, clearSessionCookie]);
+          } else {
+            res.setHeader('Set-Cookie', [existing, clearSessionCookie]);
+          }
+
+          clearCsrfCookie(res);
+
+          res.statusCode = 200;
+          res.setHeader('Content-Type', 'application/json');
+          res.end(JSON.stringify({ success: true, message: 'Logged out successfully' }));
+        });
       },
     },
     // Vite dev middleware for /api/orders/track

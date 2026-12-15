@@ -1,23 +1,64 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { listOrders, updateOrderStatus } from '../lib/orderStore.js';
+import { verifyAdminSessionByToken } from '../lib/adminSessions.js';
+import { csrfProtection } from '../lib/csrf.js';
 
-const ADMIN_PASSWORD = (process.env.ADMIN_PASSWORD || (process.env.NODE_ENV !== 'production' ? 'eclat-admin-2026' : '')).trim();
+function getCookieValue(cookieHeader: string | undefined, name: string): string | null {
+  if (!cookieHeader) return null;
+  const cookies = cookieHeader.split(';').map(c => c.trim());
+  for (const cookie of cookies) {
+    if (cookie.startsWith(`${name}=`)) {
+      return cookie.slice(name.length + 1);
+    }
+  }
+  return null;
+}
 
-function checkAuth(req: VercelRequest): boolean {
-  const authHeader = req.headers.authorization;
-  if (!authHeader || !authHeader.startsWith('Bearer ')) {
+function isSameOrigin(req: VercelRequest): boolean {
+  const origin = req.headers.origin;
+  const host = req.headers.host;
+  if (!origin || !host) return true; // Allow if headers missing (e.g., server-to-server)
+  try {
+    const originUrl = new URL(origin);
+    return originUrl.host === host;
+  } catch {
     return false;
   }
-  const token = authHeader.slice(7).trim();
-  return token === ADMIN_PASSWORD;
+}
+
+async function authenticateSession(req: VercelRequest): Promise<boolean> {
+  const cookieHeader = req.headers.cookie;
+  const token = getCookieValue(cookieHeader, 'admin_session');
+  if (!token) return false;
+  const session = await verifyAdminSessionByToken(token);
+  return session !== null;
 }
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
-  if (!checkAuth(req)) {
+  // Authenticate via admin_session cookie
+  const authenticated = await authenticateSession(req);
+  if (!authenticated) {
     return res.status(401).json({
       success: false,
       message: 'Unauthorized',
     });
+  }
+
+  // CSRF protection + Origin check for state-changing methods
+  const isStateChanging = !['GET', 'HEAD', 'OPTIONS'].includes(req.method ?? '');
+  if (isStateChanging) {
+    if (!csrfProtection(req, res)) {
+      return res.status(403).json({
+        success: false,
+        message: 'Invalid CSRF token',
+      });
+    }
+    if (!isSameOrigin(req)) {
+      return res.status(403).json({
+        success: false,
+        message: 'Cross-origin request not allowed',
+      });
+    }
   }
 
   try {
@@ -31,7 +72,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     if (req.method === 'PATCH') {
       const { id, status } = req.body as { id?: string; status?: string };
-      
+
       if (!id || !status) {
         return res.status(400).json({
           success: false,
@@ -48,7 +89,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       }
 
       const order = await updateOrderStatus(id, status as any);
-      
+
       if (!order) {
         return res.status(404).json({
           success: false,
